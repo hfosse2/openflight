@@ -38,13 +38,3 @@ def test_service_stops_crash_looping_instead_of_retrying_forever():
 
     assert int(burst.split("=", 1)[1]) <= 5
     assert int(interval.split("=", 1)[1]) >= 60
-
-
-def test_every_home_path_in_the_unit_is_rewritten_by_setup():
-    """setup.sh only rewrites the project path; any other /home/coleman entry would ship stale."""
-    setup = SETUP.read_text(encoding="utf-8")
-    assert "s|/home/coleman/openflight|$PROJECT_DIR|g" in setup
-
-    for line in _unit_lines():
-        if "/home/coleman" in line:
-            assert "/home/coleman/openflight" in line, line

@@ -150,7 +150,8 @@ Installed by `setup.sh`, or by hand:
 
 ```bash
 sudo cp scripts/setup/openflight-cloud.{service,timer} /etc/systemd/system/
-# edit User= and the paths if your install isn't /home/coleman/openflight
+# the unit is a template: replace __OPENFLIGHT_USER__ / __OPENFLIGHT_PROJECT_DIR__
+# with your install paths (setup.sh does this automatically)
 sudo systemctl daemon-reload
 sudo systemctl enable --now openflight-cloud.timer
 ```
