@@ -3212,6 +3212,7 @@ def _fuse_camera_club_delivery(
         shot.experimental_fused_status = fused.status
         shot.experimental_fused_attack_angle_confidence = fused.attack_confidence_tier
         shot.experimental_fused_club_path_confidence = fused.path_confidence_tier
+        shot.experimental_fused_clubhead_speed_ratio = fused.speed_ratio_ops
         shot.experimental_camera_trace_deg = None
         shot.experimental_aoa_offset_source = "none_chained_3d"
         logger.info(
@@ -3239,6 +3240,30 @@ def _fuse_camera_club_delivery(
         )
 
 
+def _camera_iwr_crosscheck(
+    *,
+    camera_selected: bool,
+    depth_source: str | None,
+    iwr_horizontal_deg: float | None,
+) -> str | None:
+    """Explainable sensor cross-check for the camera fusion.
+
+    - ``iwr_depth_fused``: the camera track was selected and the angle radar
+      supplied the range evidence — both sensors saw the ball.
+    - ``camera_without_iwr_range``: the camera tracked the ball on
+      camera-size depth because the angle radar provided no range evidence —
+      a radar-health signal worth auditing.
+    - ``camera_silent_iwr_stands``: the camera declined this shot but the
+      radar horizontal value stands.
+    - ``None``: nothing to cross-check (both sensors silent, no capture).
+    """
+    if camera_selected:
+        return "camera_without_iwr_range" if depth_source == "camera_size" else "iwr_depth_fused"
+    if iwr_horizontal_deg is not None:
+        return "camera_silent_iwr_stands"
+    return None
+
+
 def _fuse_camera_ball_flight(
     shot: Shot,
     camera_capture,
@@ -3255,8 +3280,13 @@ def _fuse_camera_ball_flight(
             estimate_horizontal_launch,
             select_camera_assisted_horizontal,
         )
+        from openflight.camera.spin_axis import (  # noqa: PLC0415
+            SpinAxisProxy,
+            estimate_spin_axis_proxy,
+        )
 
         estimate = CameraBallEstimate(status="rejected_no_camera_capture")
+        spin_axis = SpinAxisProxy(status="rejected_no_camera_capture")
         if camera_capture is not None and camera_capture.valid and camera_capture.path:
             frames_path = Path(camera_capture.path) / "frames.npz"
             if not frames_path.exists():
@@ -3319,6 +3349,20 @@ def _fuse_camera_ball_flight(
                                 iwr_vertical_deg=shot.launch_angle_vertical,
                                 ball_tracker=camera_ball_flight_reference_tracker,
                             )
+                        # The spin-axis proxy is independent of the horizontal
+                        # estimator: it runs wherever geometry exists, and its
+                        # failure must never disturb the horizontal result.
+                        try:
+                            spin_axis = estimate_spin_axis_proxy(
+                                archive["frames"],
+                                archive["host_timestamp_ns"],
+                                trigger_ns=trigger_ns,
+                                geometry=geometry,
+                                reference_ball=reference_ball,
+                            )
+                        except Exception as proxy_error:  # pylint: disable=broad-exception-caught
+                            spin_axis = SpinAxisProxy(status="error")
+                            logger.warning("[SERVER] Spin-axis proxy error: %s", proxy_error)
 
         decision = select_camera_assisted_horizontal(
             estimate,
@@ -3337,6 +3381,16 @@ def _fuse_camera_ball_flight(
             else f"{decision.status}:{estimate.status}"
         )
         shot.experimental_camera_iwr_delta_deg = decision.camera_iwr_delta_deg
+        shot.experimental_camera_iwr_crosscheck = _camera_iwr_crosscheck(
+            camera_selected=decision.source
+            in ("camera_assisted_experimental", "camera_only_experimental"),
+            depth_source=estimate.depth_source,
+            iwr_horizontal_deg=shot.iwr6843_horizontal_deg,
+        )
+        shot.experimental_camera_spin_axis_status = spin_axis.status
+        shot.experimental_camera_spin_axis_direction = spin_axis.direction
+        shot.experimental_camera_spin_axis_curvature = spin_axis.curvature_px_per_s2
+        shot.experimental_camera_spin_axis_confidence = spin_axis.confidence_tier
         if decision.selected_deg is not None:
             shot.launch_angle_horizontal = decision.selected_deg
             shot.launch_angle_horizontal_confidence = decision.confidence
@@ -3353,6 +3407,7 @@ def _fuse_camera_ball_flight(
         )
     except Exception as error:  # pylint: disable=broad-exception-caught
         shot.experimental_camera_horizontal_status = "error"
+        shot.experimental_camera_spin_axis_status = "error"
         logger.warning("[SERVER] Camera ball-flight fusion error: %s", error, exc_info=True)
         log_session_error(
             "Camera ball-flight fusion failed",
@@ -3390,6 +3445,10 @@ def _fuse_camera_measurements(shot: Shot, camera_capture) -> float:
         shot.experimental_fused_status = "rejected_lighting_quality"
         shot.experimental_fused_attack_angle_confidence = "withheld"
         shot.experimental_fused_club_path_confidence = "withheld"
+        shot.experimental_camera_spin_axis_status = "rejected_lighting_quality"
+        shot.experimental_camera_spin_axis_direction = None
+        shot.experimental_camera_spin_axis_curvature = None
+        shot.experimental_camera_spin_axis_confidence = "withheld"
         logger.warning(
             "[SERVER] Camera analysis withheld for lighting quality; using radar fallback"
         )
@@ -5145,7 +5204,7 @@ def main():
     parser.add_argument("--camera-capture-height", type=int, default=400)
     parser.add_argument("--camera-capture-fps", type=float, default=300.0)
     parser.add_argument("--camera-capture-pre-ms", type=float, default=150.0)
-    parser.add_argument("--camera-capture-post-ms", type=float, default=50.0)
+    parser.add_argument("--camera-capture-post-ms", type=float, default=150.0)
     parser.add_argument(
         "--camera-capture-exposure-us",
         type=int,

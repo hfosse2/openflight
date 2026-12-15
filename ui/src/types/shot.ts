@@ -43,6 +43,7 @@ export interface Shot {
   experimental_fused_status?: string | null;
   experimental_fused_attack_angle_confidence?: 'high' | 'medium' | 'low' | 'withheld' | null;
   experimental_fused_club_path_confidence?: 'high' | 'medium' | 'low' | 'withheld' | null;
+  experimental_fused_clubhead_speed_ratio?: number | null;
   experimental_camera_trace_deg?: number | null;
   experimental_aoa_offset_source?: string | null;
   iwr6843_horizontal_deg?: number | null;
@@ -51,6 +52,11 @@ export interface Shot {
   experimental_camera_horizontal_confidence?: number | null;
   experimental_camera_horizontal_status?: string | null;
   experimental_camera_iwr_delta_deg?: number | null;
+  experimental_camera_iwr_crosscheck?: string | null;
+  experimental_camera_spin_axis_status?: string | null;
+  experimental_camera_spin_axis_direction?: 'left' | 'right' | null;
+  experimental_camera_spin_axis_curvature?: number | null;
+  experimental_camera_spin_axis_confidence?: string | null;
   spin_axis_deg: number | null;
   // Rolling buffer mode spin data
   spin_rpm: number | null;

@@ -1,0 +1,85 @@
+.camera-diag__row {
+  margin-top: var(--space-md);
+  padding-top: var(--space-md);
+  border-top: 1px solid var(--color-border, #2a2c2e);
+}
+
+.camera-diag__row-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.camera-diag__title {
+  font-weight: 600;
+}
+
+.camera-diag__badge {
+  padding: 2px var(--space-sm);
+  border-radius: var(--radius);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.camera-diag__badge--experimental {
+  background: color-mix(in srgb, var(--color-info) 18%, transparent);
+  color: var(--color-info);
+}
+
+.camera-diag__badge--radar {
+  background: color-mix(in srgb, var(--color-success) 18%, transparent);
+  color: var(--color-success);
+}
+
+.camera-diag__badge--withheld {
+  background: color-mix(in srgb, var(--color-warning) 18%, transparent);
+  color: var(--color-warning);
+}
+
+.camera-diag__badge--error {
+  background: color-mix(in srgb, var(--color-error) 18%, transparent);
+  color: var(--color-error);
+}
+
+.camera-diag__badge--inactive {
+  background: var(--color-surface);
+  color: var(--color-text-muted, #9a9a9a);
+}
+
+.camera-diag__code {
+  display: inline-block;
+  margin-top: var(--space-xs);
+  padding: 1px var(--space-sm);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  font-size: 0.7rem;
+  overflow-wrap: anywhere;
+}
+
+.camera-diag__why {
+  margin: var(--space-xs) 0 0;
+  color: var(--color-text-muted, #9a9a9a);
+  font-size: 0.8rem;
+}
+
+.camera-diag__details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-md);
+  margin: var(--space-sm) 0 0;
+}
+
+.camera-diag__detail dt {
+  font-size: 0.7rem;
+  color: var(--color-text-muted, #9a9a9a);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.camera-diag__detail dd {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+}

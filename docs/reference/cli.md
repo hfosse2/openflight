@@ -145,7 +145,7 @@ Optional rolling-buffer capture and replay. See [camera setup](../camera/README.
 | `--camera-capture-height` | int; default `400` | Capture height |
 | `--camera-capture-fps` | float; default `300` | Capture frame rate |
 | `--camera-capture-pre-ms` | float; default `150` | Milliseconds retained before the trigger |
-| `--camera-capture-post-ms` | float; default `50` | Milliseconds retained after the trigger |
+| `--camera-capture-post-ms` | float; default `150` | Milliseconds retained after the trigger (~10 yd of post-launch flight at 300 fps; the spin-axis proxy needs this window) |
 | `--camera-capture-exposure-us` | int; default `1000` | Exposure seed for startup calibration |
 | `--camera-capture-gain` | float; default `4.0` | Analogue-gain seed for startup calibration |
 | `--camera-capture-mount-height-m` | float; default `0.20955` | Camera optical-center height above the hitting surface |

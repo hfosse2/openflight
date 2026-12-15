@@ -312,7 +312,7 @@ scripts/start-kiosk.sh \
   --camera-capture-height 200 \
   --camera-capture-fps 450 \
   --camera-capture-pre-ms 150 \
-  --camera-capture-post-ms 50 \
+  --camera-capture-post-ms 150 \
   --camera-capture-rotate-180 \
   --session-location home
 ```
@@ -414,6 +414,53 @@ after the frame window freezes.
 
 Stop OpenFlight cleanly and look for stale `rpicam-*`, `ffplay`, or Python
 processes. Reboot rather than hot-unloading the camera kernel module.
+
+## Validating Camera Metrics
+
+Camera-assisted metrics are experimental and quality-gated.
+`scripts/analysis/validate_camera_metrics.py` pairs an OpenFlight session log
+with a TrackMan CSV export and reports how close the camera's horizontal
+launch, attack angle, and club path are to the reference, plus a tally of the
+quality-gate codes every declined shot carried:
+
+```bash
+uv run python scripts/analysis/validate_camera_metrics.py \
+  --session session_logs/session_YYYYMMDD_HHMMSS_range.jsonl \
+  --trackman session_logs/OpenFlight-Test.Normalized.csv
+```
+
+It exits 1 when any comparable metric exceeds its tolerance (defaults: ±2°
+horizontal, ±2° attack, ±3° path; override with `--horizontal-tol`,
+`--attack-tol`, `--path-tol`). `--json report.json` writes the machine-readable
+report for CI. Only ball-speed-confirmed pairs contribute to the deltas, so a
+misalignment can never poison the statistics.
+
+## Spin-Axis Proxy
+
+The camera cannot measure spin-axis tilt directly. What it can see is the bend
+of the ball path after launch: a tilted spin axis produces lateral
+acceleration, which shows up as curvature in the image-plane track. The
+experimental spin-axis proxy fits that curvature over the post-trigger window
+and records, on every shot:
+
+- `experimental_camera_spin_axis_status` — a machine-readable outcome code
+  (`accepted_experimental` or a `withheld_*`/`rejected_*` reason)
+- `experimental_camera_spin_axis_direction` — `left` or `right` (the physical
+  bend direction, mirror-corrected)
+- `experimental_camera_spin_axis_curvature` — signed lateral acceleration in
+  image space (px/s²), target-right positive
+
+The quadratic coefficient is origin-invariant, so the proxy does not depend on
+the sound trigger firing exactly at impact. It is quality-gated: tracks shorter
+than six points, windows shorter than 30 ms, noisy tracks, and curvature that
+is not significant against track noise are all withheld with a reason code —
+a "no bend" reading is a result, never a silent `None`.
+
+This is a directional proxy, not a calibrated spin-axis angle: it informs and
+is logged beside the IWR horizontal value; it never overrides any radar
+measurement. The ~150 ms post-trigger window (`--camera-capture-post-ms`,
+default 150) gives the ball roughly 10 yd of post-launch flight to bend in;
+the horizontal estimator keeps its own shorter, tuned analysis window.
 
 ## Current Limitations
 

@@ -388,9 +388,11 @@ def _track_launch_ball(
     *,
     trigger_frame: int,
     reference_ball: ReferenceBall,
+    window_frames: int | None = None,
 ) -> dict[int, BallCandidate]:
     background = np.median(frames[: min(20, len(frames))], axis=0).astype(np.uint8)
-    frame_indices = list(range(trigger_frame, min(len(frames), trigger_frame + 15)))
+    limit = trigger_frame + 15 if window_frames is None else trigger_frame + window_frames
+    frame_indices = list(range(trigger_frame, min(len(frames), limit)))
     nodes = [
         _candidates(
             frames[frame],
