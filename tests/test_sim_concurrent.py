@@ -4,6 +4,7 @@ Both ride the shared OpenConnect V1 codec; they differ only in target/name. The
 shot must reach each connector's own endpoint independently.
 """
 import json
+import socket
 import sys
 import threading
 import time
@@ -81,6 +82,119 @@ def test_shot_reaches_both_sims():
     finally:
         gspro_srv.stop()
         ogs_srv.stop()
+
+
+def test_stalled_connector_does_not_block_fanout():
+    """A peer that stops reading must not stall the shot pipeline or other sims.
+
+    The connector's send queue decouples send_shot from the socket write: with
+    the sender thread parked inside send_raw, send_shot still returns at once
+    and the second connector still delivers (PR #115 review #2).
+    """
+    gspro_srv = MockSimServer()
+    ogs_srv = MockSimServer()
+    try:
+        connectors = build_connectors([
+            ConnectorConfig(type="gspro", enabled=True, host=gspro_srv.host,
+                            port=gspro_srv.port),
+            ConnectorConfig(type="opengolfsim", enabled=True, host=ogs_srv.host,
+                            port=ogs_srv.port),
+        ])
+        by_name = {c.name: c for c in connectors}
+        gspro, ogs = by_name["gspro"], by_name["opengolfsim"]
+        for c in connectors:
+            c.start()
+        gate = threading.Event()
+        try:
+            assert all(_wait(c, ConnectionState.CONNECTED) for c in connectors)
+
+            # Park gspro's sender inside send_raw until the gate opens.
+            original_send_raw = gspro._client.send_raw
+            gspro._client.send_raw = lambda data: (gate.wait(5.0), original_send_raw(data))
+
+            resolved = resolve_shot(
+                Shot(ball_speed_mph=135.0, timestamp=datetime(2026, 6, 13, 12, 0, 0),
+                     club=ClubType.DRIVER, launch_angle_vertical=11.1),
+                PlayerState(),
+            )
+            start = time.time()
+            gspro.send_shot(resolved)
+            assert time.time() - start < 0.5, "send_shot blocked on a stalled peer"
+
+            # The other connector is unaffected and still delivers.
+            ogs.send_shot(resolved)
+            deadline = time.time() + 2.0
+            while time.time() < deadline and not ogs_srv.received:
+                time.sleep(0.05)
+            assert ogs_srv.received, "healthy connector blocked by the stalled one"
+
+            # Once the peer drains, the stalled shot goes out too.
+            gate.set()
+            deadline = time.time() + 2.0
+            while time.time() < deadline and not gspro_srv.received:
+                time.sleep(0.05)
+            assert gspro_srv.received
+        finally:
+            gate.set()
+            for c in connectors:
+                c.stop()
+    finally:
+        gspro_srv.stop()
+        ogs_srv.stop()
+
+
+def test_full_send_queue_drops_oldest_shot():
+    """Queue overflow keeps recency: the oldest queued shot is evicted.
+
+    Drained without start() so no sender thread races the assertions.
+    """
+    from openflight.gspro.codec import GSProCodec
+    from openflight.sim.codec import SimConnector
+
+    c = SimConnector(GSProCodec(), "127.0.0.1", 1, send_queue_size=2)
+    state = PlayerState()
+    for n in range(4):
+        c.send_shot(resolve_shot(
+            Shot(ball_speed_mph=130.0 + n, timestamp=datetime(2026, 6, 13, 12, 0, 0),
+                 club=ClubType.DRIVER, launch_angle_vertical=11.0),
+            state,
+        ))
+
+    frames = []
+    while not c._send_queue.empty():
+        frames.append(c._send_queue.get_nowait())
+    numbers = sorted(json.loads(f)["ShotNumber"] for f in frames)
+    assert numbers == [3, 4]  # shots 1 and 2 evicted; 3 and 4 kept
+
+
+def test_queued_send_failure_reports_via_callback():
+    """A write that fails on the sender thread reaches on_send_failed."""
+    from openflight.gspro.codec import GSProCodec
+    from openflight.sim.codec import SimConnector
+
+    probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    probe.bind(("127.0.0.1", 0))
+    closed_port = probe.getsockname()[1]
+    probe.close()
+
+    failures: List = []
+    c = SimConnector(GSProCodec(), "127.0.0.1", closed_port,
+                     on_send_failed=lambda name, err: failures.append((name, err)),
+                     backoff_seconds=(0.05,))
+    c.start()
+    try:
+        c.send_shot(resolve_shot(
+            Shot(ball_speed_mph=135.0, timestamp=datetime(2026, 6, 13, 12, 0, 0),
+                 club=ClubType.DRIVER, launch_angle_vertical=11.0),
+            PlayerState(),
+        ))
+        deadline = time.time() + 2.0
+        while time.time() < deadline and not failures:
+            time.sleep(0.02)
+        assert failures and failures[0][0] == "gspro"
+        assert isinstance(failures[0][1], OSError)
+    finally:
+        c.stop()
 
 
 def _hammer(callable_no_args, *, threads=8, per_thread=2000):

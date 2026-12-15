@@ -224,3 +224,13 @@ def test_forward_swallows_send_failure(server):
     assert len(failed) == 1 and failed[0][1]["target"] == "gspro"
     # a failed connector must not block delivery to the others
     assert len(other.sent) == 1
+
+
+def test_send_failure_callback_emits(server):
+    """Async send failures (connector sender thread) report through the
+    on_send_failed callback wired in main(); the UI sees the same event."""
+    server._sim_on_send_failed("gspro", ConnectionError("peer vanished"))
+
+    failed = [a_ for a_, k in server._emitted if a_[0] == "sim_send_failed"]
+    assert len(failed) == 1
+    assert failed[0][1] == {"target": "gspro", "reason": "peer vanished"}
