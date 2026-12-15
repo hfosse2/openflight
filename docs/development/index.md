@@ -33,6 +33,11 @@ is not part of the production path.
     capture and shot replay, see the
     [OV9281 high-speed camera guide](../camera/README.md).
 
+- :material-golf: **[SkyTrak / OpenSkyPlus verification](skytrak-osp-verification.md)**
+
+    Field-validation harness: pairs OpenFlight sessions with SkyTrak shot
+    logs from the OpenSkyPlus fork and reports per-metric agreement.
+
 </div>
 
 ## Contributing

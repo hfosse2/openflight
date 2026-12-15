@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **SkyTrak / OpenSkyPlus field-verification harness.**
+  `scripts/analysis/validate_skytrak_osp.py` pairs an OpenFlight session
+  with an OpenSkyPlus `ShotLogFile` CSV (nearest-in-time, same club) and
+  reports per-metric RMSE/bias/violations for the SkyTrak-measured
+  quantities: ball speed, club head speed, VLA, HLA and total spin. The
+  GSPro4OSP estimated club columns are dropped by the loader and can never
+  become reference values; the spin-axis directional check is experimental
+  and never gates. See
+  [SkyTrak / OpenSkyPlus verification](development/skytrak-osp-verification.md).
 - **`scripts/setup/setup.sh` offers the low-battery shutdown.** Answering yes
   to the Geekworm X1202/X1206 question now also asks whether to install
   `openflight-battery-guard.service` (default yes). A failed Geekworm step,
