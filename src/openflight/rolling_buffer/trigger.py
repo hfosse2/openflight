@@ -775,9 +775,7 @@ class SoundTrigger(TriggerStrategy):
                 self._idle_trigger_timeouts = 0
                 logger.info("[TRIGGER] Re-arm recovery complete — board armed")
             else:
-                logger.warning(
-                    "[TRIGGER] Re-arm recovery write timed out; will retry next cycle"
-                )
+                logger.warning("[TRIGGER] Re-arm recovery write timed out; will retry next cycle")
         except Exception:  # pylint: disable=broad-exception-caught
             logger.warning("[TRIGGER] Re-arm recovery failed", exc_info=True)
 

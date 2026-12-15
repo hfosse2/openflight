@@ -5253,32 +5253,7 @@ class TestDebugLoggingHandlerLifecycle:
             raw_logs = list(tmp_path.glob("openflight_logs/radar_raw_*.log"))
             assert len(raw_logs) == 1
             logging.getLogger("ops243").debug("during-debug-marker")
-            _content = raw_logs[0].read_text(encoding="utf-8")
-            if "during-debug-marker" not in _content:
-                _lg = logging.getLogger("ops243")
-                pytest.fail(
-                    "marker missing: "
-                    + repr(
-                        {
-                            "manager_disable": logging.Logger.manager.disable,
-                            "logger_disabled": _lg.disabled,
-                            "level": _lg.level,
-                            "handlers": [
-                                (
-                                    type(_h).__name__,
-                                    _h.level,
-                                    getattr(_h, "baseFilename", None),
-                                    _h.filters,
-                                )
-                                for _h in _lg.handlers
-                            ],
-                            "logger_filters": _lg.filters,
-                            "root_handlers": logging.getLogger().handlers,
-                            "path": str(raw_logs[0]),
-                        }
-                    )
-                )
-            assert "during-debug-marker" in _content
+            assert "during-debug-marker" in raw_logs[0].read_text(encoding="utf-8")
             size_during = raw_logs[0].stat().st_size
 
             server_module.handle_toggle_debug()  # off
