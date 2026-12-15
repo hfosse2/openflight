@@ -46,6 +46,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [OPS243 internal trigger and firmware updates](reference/ops243-firmware-history.md).
 
 ### Changed
+- **CI enforces the ruff formatting gate.** A new workflow runs
+  `ruff check` and `ruff format --check` on `src/openflight/` (pinned to
+  the ruff version in `uv.lock`), and the source tree is formatted to
+  match. Camera tests skip cleanly on installs without the `cv2` extra
+  instead of erroring.
 - **Geekworm X120x setup uses Raspberry Pi's own overlay and taskbar.** On
   kernel 6.18.65 or later, `scripts/battery/geekworm/setup.sh` writes
   `dtoverlay=geekworm-x120x`, which also reports Charging/Discharging, and
