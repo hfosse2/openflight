@@ -18,6 +18,7 @@ Originals are never moved or modified.
 """
 
 import json
+import os
 import time
 from datetime import datetime
 from pathlib import Path
@@ -90,7 +91,25 @@ def read_attempts(path: Path) -> int:
 
 
 def _write_json(path: Path, data: Dict[str, Any]) -> None:
-    path.write_text(json.dumps(data, indent=2) + "\n")
+    """Write JSON atomically: temp file in the same directory, then rename.
+
+    A crash mid-write can never leave a half-written marker, so the spool's
+    state machine (.pushed/.parked/.state) always sees a complete file —
+    write-then-rename is atomic on POSIX within one filesystem.
+    """
+    tmp_path = path.with_name(path.name + ".tmp")
+    try:
+        with open(tmp_path, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(data, indent=2) + "\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def record_failure(path: Path, error: str) -> int:

@@ -106,6 +106,67 @@ class TestDispatch:
         assert rc != 0
 
 
+class TestPushLock:
+    """Concurrent pushes (timer + session-end fast path + manual) serialize.
+
+    The lock is an flock on <log_dir>/.push.lock; the second holder skips
+    instead of racing the same spool markers.
+    """
+
+    def _hold_lock(self, tmp_path):
+        import fcntl
+        import os
+
+        fd = os.open(str(tmp_path / ".push.lock"), os.O_CREAT | os.O_RDWR, 0o644)
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fd
+
+    def test_second_concurrent_push_is_skipped(self, monkeypatch, tmp_path, capsys):
+        import os
+
+        called = []
+        monkeypatch.setattr(
+            cli.commands, "cmd_push", lambda *a, **k: called.append(1) or {"needs_relink": False}
+        )
+        fd = self._hold_lock(tmp_path)
+        try:
+            rc = cli.main(["push", "--log-dir", str(tmp_path), "--config", str(tmp_path / "c.json")])
+        finally:
+            os.close(fd)  # releases the flock
+        assert rc == 0
+        assert not called
+        assert "Another push is already running" in capsys.readouterr().out
+
+    def test_dry_run_bypasses_the_lock(self, monkeypatch, tmp_path):
+        import os
+
+        captured = {}
+        monkeypatch.setattr(
+            cli.commands,
+            "cmd_push",
+            lambda config, log_dir, client, dry_run=False, **k: captured.update(dry_run=dry_run)
+            or {"needs_relink": False},
+        )
+        fd = self._hold_lock(tmp_path)
+        try:
+            rc = cli.main(
+                ["push", "--dry-run", "--log-dir", str(tmp_path), "--config", str(tmp_path / "c.json")]
+            )
+        finally:
+            os.close(fd)
+        assert rc == 0
+        assert captured == {"dry_run": True}
+
+    def test_free_lock_runs_the_push(self, monkeypatch, tmp_path):
+        called = []
+        monkeypatch.setattr(
+            cli.commands, "cmd_push", lambda *a, **k: called.append(1) or {"needs_relink": False}
+        )
+        rc = cli.main(["push", "--log-dir", str(tmp_path), "--config", str(tmp_path / "c.json")])
+        assert rc == 0
+        assert called == [1]
+
+
 class TestSharedOptions:
     """--config/--log-dir must work before or after the subcommand.
 

@@ -7,6 +7,9 @@ openflight-cloud raw on|off        # opt in/out of raw radar + L3 dump uploads
 """
 
 import argparse
+import fcntl
+import os
+from contextlib import contextmanager
 from pathlib import Path
 from typing import List, Optional
 
@@ -16,6 +19,35 @@ from .client import CloudClient
 from .config import CONFIG_PATH, CloudConfig, load_config, save_config
 
 DEFAULT_LOG_DIR = SessionLogger.DEFAULT_LOG_DIR
+
+
+@contextmanager
+def _push_lock(log_dir: Path):
+    """Serialise concurrent pushes with an flock on ``<log_dir>/.push.lock``.
+
+    The systemd timer, the session-end fast path (``trigger.fire_push_async``)
+    and manual UI/CLI pushes can all overlap; without this they race on the
+    same spool markers. Yields True when the lock is held, False when another
+    push owns it. If the lock file itself cannot be created we proceed anyway
+    (a missing lock beats a skipped upload).
+    """
+    lock_path = Path(log_dir) / ".push.lock"
+    try:
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o644)
+    except OSError:
+        yield True
+        return
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        os.close(fd)
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        os.close(fd)  # closing the fd releases the flock
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -100,6 +132,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0 if ok else 1
 
     if args.command == "push":
+        if not args.dry_run:
+            with _push_lock(args.log_dir) as locked:
+                if not locked:
+                    print("Another push is already running; skipping this one.")
+                    return 0
         retry = args.retry is not None
         session = None if args.retry == "__ALL__" else args.retry
         summary = commands.cmd_push(
