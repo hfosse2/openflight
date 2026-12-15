@@ -308,6 +308,14 @@ class Shot:
     # range evidence), "camera_silent_iwr_stands" (camera declined; the radar
     # value stands), or None when there is nothing to cross-check.
     experimental_camera_iwr_crosscheck: Optional[str] = None
+    # Directional spin-axis proxy from post-launch image-plane curvature. A
+    # proxy, not a calibrated spin-axis angle: it says which way the ball
+    # path bends and how strong the signal is relative to track noise.
+    # Quality-gated and experimental; never overrides any radar value.
+    experimental_camera_spin_axis_status: Optional[str] = None
+    experimental_camera_spin_axis_direction: Optional[str] = None
+    experimental_camera_spin_axis_curvature: Optional[float] = None
+    experimental_camera_spin_axis_confidence: Optional[str] = None
     # Transient fitted IWR range trajectory consumed by live camera fusion.
     # Deliberately excluded from websocket/session serializers.
     iwr6843_club_range_evidence: object | None = field(
@@ -464,6 +472,16 @@ class Shot:
             "experimental_camera_horizontal_status": self.experimental_camera_horizontal_status,
             "experimental_camera_iwr_delta_deg": self.experimental_camera_iwr_delta_deg,
             "experimental_camera_iwr_crosscheck": self.experimental_camera_iwr_crosscheck,
+            "experimental_camera_spin_axis_status": (self.experimental_camera_spin_axis_status),
+            "experimental_camera_spin_axis_direction": (
+                self.experimental_camera_spin_axis_direction
+            ),
+            "experimental_camera_spin_axis_curvature": (
+                self.experimental_camera_spin_axis_curvature
+            ),
+            "experimental_camera_spin_axis_confidence": (
+                self.experimental_camera_spin_axis_confidence
+            ),
             "camera_replay": dict(self.camera_replay) if self.camera_replay else None,
             "spin_axis_deg": self.spin_axis_deg,
             "inclinometer": self.inclinometer,

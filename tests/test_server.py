@@ -1470,6 +1470,10 @@ class TestShotToDict:
             experimental_camera_iwr_delta_deg=-17.3,
             experimental_camera_iwr_crosscheck="iwr_depth_fused",
             experimental_fused_clubhead_speed_ratio=1.03,
+            experimental_camera_spin_axis_status="accepted_experimental",
+            experimental_camera_spin_axis_direction="right",
+            experimental_camera_spin_axis_curvature=187.3,
+            experimental_camera_spin_axis_confidence="experimental",
         )
 
         result = shot_to_dict(shot)
@@ -1482,6 +1486,10 @@ class TestShotToDict:
         assert result["experimental_camera_iwr_delta_deg"] == -17.3
         assert result["experimental_camera_iwr_crosscheck"] == "iwr_depth_fused"
         assert result["experimental_fused_clubhead_speed_ratio"] == 1.03
+        assert result["experimental_camera_spin_axis_status"] == "accepted_experimental"
+        assert result["experimental_camera_spin_axis_direction"] == "right"
+        assert result["experimental_camera_spin_axis_curvature"] == 187.3
+        assert result["experimental_camera_spin_axis_confidence"] == "experimental"
         assert "iwr6843_ball_range_evidence" not in result
 
     def test_live_fusion_selects_camera_and_preserves_iwr(self, monkeypatch, tmp_path):
@@ -1683,6 +1691,117 @@ class TestShotToDict:
         # camera-vs-OPS cross-check auditable after the fact.
         assert shot.experimental_fused_status == "chained_high"
         assert shot.experimental_fused_clubhead_speed_ratio == 1.03
+
+    def test_live_fusion_persists_spin_axis_proxy(self, monkeypatch, tmp_path):
+        from openflight.camera import ball_flight, spin_axis
+
+        monkeypatch.setattr(
+            ball_flight,
+            "estimate_camera_ball_flight",
+            lambda *_args, **_kwargs: ball_flight.CameraBallEstimate(
+                status="rejected_track_support"
+            ),
+        )
+        monkeypatch.setattr(
+            spin_axis,
+            "estimate_spin_axis_proxy",
+            lambda *_args, **_kwargs: spin_axis.SpinAxisProxy(
+                status="accepted_experimental",
+                direction="right",
+                curvature_px_per_s2=187.3,
+                confidence_tier="experimental",
+                n_points=12,
+                window_ms=40.0,
+            ),
+        )
+        monkeypatch.setattr(
+            server_module,
+            "iwr6843_runtime",
+            SimpleNamespace(
+                calibration=SimpleNamespace(
+                    tee_range_m=1.524,
+                    radar_height_m=0.15875,
+                    tee_ball_height_m=0.04,
+                )
+            ),
+        )
+        monkeypatch.setattr(
+            server_module,
+            "camera_capture_config",
+            {"mount_height_m": 0.20955, "width": 640, "height": 400},
+        )
+        np.savez(
+            tmp_path / "frames.npz",
+            frames=np.zeros((8, 4, 4), dtype=np.uint8),
+            host_timestamp_ns=np.arange(8, dtype=np.int64),
+            trigger_host_timestamp_ns=np.int64(3),
+        )
+        shot = Shot(ball_speed_mph=110.0, timestamp=datetime.now())
+
+        server_module._fuse_camera_ball_flight(
+            shot, SimpleNamespace(valid=True, path=tmp_path)
+        )
+
+        assert shot.experimental_camera_spin_axis_status == "accepted_experimental"
+        assert shot.experimental_camera_spin_axis_direction == "right"
+        assert shot.experimental_camera_spin_axis_curvature == 187.3
+        assert shot.experimental_camera_spin_axis_confidence == "experimental"
+
+    def test_spin_axis_proxy_failure_does_not_disturb_horizontal(self, monkeypatch, tmp_path):
+        from openflight.camera import ball_flight, spin_axis
+
+        monkeypatch.setattr(
+            ball_flight,
+            "estimate_camera_ball_flight",
+            lambda *_args, **_kwargs: ball_flight.CameraBallEstimate(
+                status="rejected_track_support"
+            ),
+        )
+
+        def boom(*_args, **_kwargs):
+            raise RuntimeError("proxy blew up")
+
+        monkeypatch.setattr(spin_axis, "estimate_spin_axis_proxy", boom)
+        monkeypatch.setattr(
+            server_module,
+            "iwr6843_runtime",
+            SimpleNamespace(
+                calibration=SimpleNamespace(
+                    tee_range_m=1.524,
+                    radar_height_m=0.15875,
+                    tee_ball_height_m=0.04,
+                )
+            ),
+        )
+        monkeypatch.setattr(
+            server_module,
+            "camera_capture_config",
+            {"mount_height_m": 0.20955, "width": 640, "height": 400},
+        )
+        np.savez(
+            tmp_path / "frames.npz",
+            frames=np.zeros((8, 4, 4), dtype=np.uint8),
+            host_timestamp_ns=np.arange(8, dtype=np.int64),
+            trigger_host_timestamp_ns=np.int64(3),
+        )
+        shot = Shot(ball_speed_mph=110.0, timestamp=datetime.now())
+
+        server_module._fuse_camera_ball_flight(
+            shot, SimpleNamespace(valid=True, path=tmp_path)
+        )
+
+        # The proxy is a side signal: its failure parks with a reason and the
+        # horizontal fusion result stands.
+        assert shot.experimental_camera_spin_axis_status == "error"
+        assert shot.experimental_camera_horizontal_status not in (None, "error")
+
+    def test_spin_axis_without_capture_records_a_reason(self):
+        shot = Shot(ball_speed_mph=110.0, timestamp=datetime.now())
+
+        server_module._fuse_camera_ball_flight(shot, None)
+
+        assert shot.experimental_camera_spin_axis_status == "rejected_no_camera_capture"
+        assert shot.experimental_camera_spin_axis_confidence == "withheld"
 
     def test_legacy_camera_fusion_remains_default(self, monkeypatch, tmp_path):
         from openflight.camera import ball_flight

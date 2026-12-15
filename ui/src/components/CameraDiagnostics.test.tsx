@@ -170,6 +170,61 @@ describe('CameraDiagnostics', () => {
     expect(html).toContain('1.03');
   });
 
+  it('shows the spin-axis proxy with bend direction and curvature', () => {
+    const html = renderToString(
+      <CameraDiagnostics
+        shot={makeShot({
+          experimental_camera_spin_axis_status: 'accepted_experimental',
+          experimental_camera_spin_axis_direction: 'right',
+          experimental_camera_spin_axis_curvature: 187.3,
+          experimental_camera_spin_axis_confidence: 'experimental',
+        })}
+      />
+    );
+
+    expect(html).toContain('Spin-axis proxy');
+    expect(html).toContain('Right');
+    expect(html).toContain('187.3');
+    expect(html).toContain('directional proxy only');
+  });
+
+  it('classifies the accepted spin-axis proxy as a camera value', () => {
+    const html = renderToString(
+      <CameraDiagnostics
+        shot={makeShot({
+          experimental_camera_spin_axis_status: 'accepted_experimental',
+          experimental_camera_spin_axis_direction: 'left',
+        })}
+      />
+    );
+
+    expect(html).toContain('Camera value used');
+    expect(html).toContain('Left');
+  });
+
+  it('renders the spin-axis row when it is the only camera signal', () => {
+    const html = renderToString(
+      <CameraDiagnostics
+        shot={makeShot({
+          experimental_camera_spin_axis_status: 'withheld_curvature_not_significant',
+        })}
+      />
+    );
+
+    expect(html).toContain('Spin-axis proxy');
+    expect(html).toContain('path looked straight');
+  });
+
+  it('shows unknown spin-axis codes verbatim', () => {
+    const html = renderToString(
+      <CameraDiagnostics
+        shot={makeShot({ experimental_camera_spin_axis_status: 'withheld_brand_new_gate' })}
+      />
+    );
+
+    expect(html).toContain('withheld_brand_new_gate');
+  });
+
   it('renders inside the DebugPanel status tab', () => {
     const html = renderToString(
       <DebugPanel

@@ -53,6 +53,10 @@ export interface Shot {
   experimental_camera_horizontal_status?: string | null;
   experimental_camera_iwr_delta_deg?: number | null;
   experimental_camera_iwr_crosscheck?: string | null;
+  experimental_camera_spin_axis_status?: string | null;
+  experimental_camera_spin_axis_direction?: 'left' | 'right' | null;
+  experimental_camera_spin_axis_curvature?: number | null;
+  experimental_camera_spin_axis_confidence?: string | null;
   spin_axis_deg: number | null;
   // Rolling buffer mode spin data
   spin_rpm: number | null;
