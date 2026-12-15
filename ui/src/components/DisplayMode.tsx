@@ -162,6 +162,44 @@ function buildMetrics(shot: Shot | null, unitSystem: UnitSystem, t: Translate): 
       detail:
         shot.launch_angle_horizontal_source === 'camera_assisted_experimental' ? 'camera assisted (exp.)' : undefined,
     },
+    // Ballistic trajectory outcomes: only present when the server physics
+    // simulator ran for this shot (table-carry shots leave them null).
+    ...(shot.apex_yards != null
+      ? [
+          {
+            label: t('metric.apex'),
+            value: formatDistance(shot.apex_yards, unitSystem, 0),
+            unit: getDistanceUnit(unitSystem),
+          },
+        ]
+      : []),
+    ...(shot.landing_speed_mph != null
+      ? [
+          {
+            label: t('metric.landingSpeed'),
+            value: formatSpeed(shot.landing_speed_mph, unitSystem, 0),
+            unit: getSpeedUnit(unitSystem),
+          },
+        ]
+      : []),
+    ...(shot.landing_angle_deg != null
+      ? [
+          {
+            label: t('metric.landingAngle'),
+            value: formatOptionalNumber(shot.landing_angle_deg),
+            unit: 'deg',
+          },
+        ]
+      : []),
+    ...(shot.total_yards != null
+      ? [
+          {
+            label: t('metric.total'),
+            value: formatDistance(shot.total_yards, unitSystem, 0),
+            unit: getDistanceUnit(unitSystem),
+          },
+        ]
+      : []),
   ];
 }
 

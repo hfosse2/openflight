@@ -5159,6 +5159,61 @@ class TestBallisticCarryPrecedence:
         assert resolved.carry_yards == pytest.approx(shot.carry_spin_adjusted)
         assert resolved.carry_yards > 135.0
 
+    def test_simulator_populates_full_shot_card_fields(self, monkeypatch):
+        """Apex, landing speed/angle and total ride along with the carry."""
+        monkeypatch.setattr(server_module, "ballistics_enabled", True)
+        shot = self._shot(launch_angle=19.1, prefilled_carry=None)
+
+        server_module._finalize_shot_detected(shot, emit_event="shot")
+
+        trajectory = server_module.simulate(server_module.resolve_launch(shot))
+        assert shot.apex_yards == pytest.approx(trajectory.apex_yards)
+        assert shot.landing_speed_mph == pytest.approx(trajectory.landing_speed_mph)
+        assert shot.landing_angle_deg == pytest.approx(trajectory.landing_angle_deg)
+        assert shot.total_yards == pytest.approx(trajectory.total_yards)
+        assert shot.apex_yards > 0
+        assert shot.total_yards >= shot.carry_spin_adjusted
+
+    def test_table_fallback_clears_simulator_only_fields(self, monkeypatch):
+        """A table-carry shot must not carry stale simulator values."""
+        monkeypatch.setattr(server_module, "ballistics_enabled", False)
+        shot = self._shot(launch_angle=19.1, prefilled_carry=None)
+        shot.apex_yards = 110.0
+        shot.landing_speed_mph = 95.0
+        shot.landing_angle_deg = 45.0
+        shot.total_yards = 200.0
+
+        server_module._finalize_shot_detected(shot, emit_event="shot")
+
+        assert shot.apex_yards is None
+        assert shot.landing_speed_mph is None
+        assert shot.landing_angle_deg is None
+        assert shot.total_yards is None
+        assert shot.carry_spin_adjusted is not None
+
+    def test_shot_card_fields_reach_the_payload(self, monkeypatch):
+        monkeypatch.setattr(server_module, "ballistics_enabled", True)
+        shot = self._shot(launch_angle=19.1, prefilled_carry=None)
+
+        server_module._finalize_shot_detected(shot, emit_event="shot")
+
+        payload = shot.to_dict()
+        assert payload["apex_yards"] == shot.apex_yards
+        assert payload["landing_speed_mph"] == shot.landing_speed_mph
+        assert payload["landing_angle_deg"] == shot.landing_angle_deg
+        assert payload["total_yards"] == shot.total_yards
+        assert payload["apex_yards"] is not None
+
+    def test_shot_card_fields_absent_without_simulator(self):
+        """Fresh shots default the card fields to None but keep the keys."""
+        shot = self._shot(launch_angle=None, prefilled_carry=None)
+
+        payload = shot.to_dict()
+        assert payload["apex_yards"] is None
+        assert payload["landing_speed_mph"] is None
+        assert payload["landing_angle_deg"] is None
+        assert payload["total_yards"] is None
+
 
 class TestSessionRowMutationGoesThroughMonitor:
     """The server must mutate session rows via the monitors' locked methods."""
