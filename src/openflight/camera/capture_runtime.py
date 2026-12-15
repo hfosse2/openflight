@@ -61,7 +61,10 @@ class CameraCaptureSettings:
     height: int = 400
     fps: float = 300.0
     pre_ms: float = 150.0
-    post_ms: float = 50.0
+    # Post-trigger window: ~150 ms at 300 fps gives the ball ~10 yd of
+    # post-launch flight — the curvature window the spin-axis proxy needs.
+    # The horizontal estimator keeps its own shorter, tuned analysis window.
+    post_ms: float = 150.0
     exposure_us: int = 1000
     gain: float = 4.0
     stream: CameraCaptureStream = "raw"

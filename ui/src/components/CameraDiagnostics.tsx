@@ -31,6 +31,7 @@ const CAMERA_SELECTED = new Set([
   'camera_experimental_disagreement',
   'camera_experimental_no_iwr',
   'camera_only_experimental',
+  'accepted_experimental',
   'chained_high',
   'chained_experimental',
   'camera_ops_fallback',
@@ -72,6 +73,7 @@ const WHY_KEYS: Record<string, MessageKey> = {
   rejected_no_impact: 'camera.diag.why.rejected_no_impact',
   rejected_invalid_timing: 'camera.diag.why.rejected_invalid_timing',
   rejected_low_light: 'camera.diag.why.rejected_low_light',
+  rejected_lighting_quality: 'camera.diag.why.rejected_lighting_quality',
   overexposed: 'camera.diag.why.overexposed',
   rejected_insufficient_features: 'camera.diag.why.rejected_insufficient_features',
   rejected_no_ops_speed: 'camera.diag.why.rejected_no_ops_speed',
@@ -81,6 +83,17 @@ const WHY_KEYS: Record<string, MessageKey> = {
   camera_ops_fallback: 'camera.diag.why.camera_ops_fallback',
   chained_high: 'camera.diag.why.chained_high',
   chained_experimental: 'camera.diag.why.chained_experimental',
+  accepted_experimental: 'camera.diag.why.accepted_experimental',
+  withheld_insufficient_track: 'camera.diag.why.withheld_insufficient_track',
+  withheld_short_window: 'camera.diag.why.withheld_short_window',
+  withheld_fit_failed: 'camera.diag.why.withheld_fit_failed',
+  withheld_high_residual: 'camera.diag.why.withheld_high_residual',
+  withheld_curvature_not_significant: 'camera.diag.why.withheld_curvature_not_significant',
+  withheld_reference_ball_not_found: 'camera.diag.why.withheld_reference_ball_not_found',
+  withheld_reference_ball_out_of_bounds: 'camera.diag.why.withheld_reference_ball_out_of_bounds',
+  rejected_invalid_camera_frames: 'camera.diag.why.rejected_invalid_camera_frames',
+  rejected_invalid_camera_timing: 'camera.diag.why.rejected_invalid_camera_timing',
+  rejected_no_post_trigger_frames: 'camera.diag.why.rejected_no_post_trigger_frames',
   error: 'camera.diag.why.error',
 };
 
@@ -158,15 +171,17 @@ export function CameraDiagnostics({ shot }: { shot: Shot | null }) {
   const horizontal = shot.experimental_camera_horizontal_status ?? null;
   const delivery = shot.experimental_fused_status ?? null;
   const crosscheck = shot.experimental_camera_iwr_crosscheck ?? null;
+  const spinAxis = shot.experimental_camera_spin_axis_status ?? null;
   const hasValues = [
     shot.experimental_camera_horizontal_deg,
     shot.experimental_camera_iwr_delta_deg,
     shot.experimental_fused_attack_angle_deg,
     shot.experimental_fused_club_path_deg,
     shot.experimental_fused_clubhead_speed_ratio,
+    shot.experimental_camera_spin_axis_curvature,
   ].some((value) => value != null);
 
-  if (!horizontal && !delivery && !crosscheck && !hasValues) {
+  if (!horizontal && !delivery && !crosscheck && !spinAxis && !hasValues) {
     return (
       <div className="debug-panel__section">
         <h4>{t('camera.diag.title')}</h4>
@@ -199,12 +214,29 @@ export function CameraDiagnostics({ shot }: { shot: Shot | null }) {
     ]);
   }
 
+  const spinAxisDetails: [string, string][] = [];
+  if (shot.experimental_camera_spin_axis_direction) {
+    spinAxisDetails.push([
+      t('camera.diag.spinAxisBend'),
+      shot.experimental_camera_spin_axis_direction === 'right'
+        ? t('camera.diag.spinAxisRight')
+        : t('camera.diag.spinAxisLeft'),
+    ]);
+  }
+  if (shot.experimental_camera_spin_axis_curvature != null) {
+    spinAxisDetails.push([
+      t('camera.diag.spinAxisCurvature'),
+      shot.experimental_camera_spin_axis_curvature.toFixed(1),
+    ]);
+  }
+
   return (
     <div className="debug-panel__section">
       <h4>{t('camera.diag.title')}</h4>
       <p className="debug-panel__hint">{t('camera.diag.subtitle')}</p>
       <StatusRow title={t('camera.diag.horizontal')} status={horizontal} details={horizontalDetails} />
       <StatusRow title={t('camera.diag.delivery')} status={delivery} details={deliveryDetails} />
+      <StatusRow title={t('camera.diag.spinAxis')} status={spinAxis} details={spinAxisDetails} />
       {crosscheck ? (
         <div className="camera-diag__row">
           <div className="camera-diag__row-header">
