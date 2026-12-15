@@ -1,7 +1,10 @@
+import { useEffect } from 'react';
 import { getClubName } from '../data/clubs';
 import { useI18n } from '../i18n/useI18n';
+import { socketService } from '../services/socketService';
 import { useDrillStore } from '../stores/useDrillStore';
 import { useUnitPreference } from '../state/useUnitPreference';
+import { drillCompletePayload, drillSummary } from '../utils/drill';
 import { formatDistance, getDistanceUnit } from '../utils/units';
 import { PanelAction } from './panel/PanelAction';
 
@@ -9,7 +12,9 @@ import { PanelAction } from './panel/PanelAction';
  * Kiosk-wide drill strip (Phase 5): target window, per-shot hit/miss dots,
  * and progress while the drill runs; a summary with a Done button once the
  * target shot count is reached. Rendered above the panel views, like the
- * IWR alert strip.
+ * IWR alert strip. On completion the summary is pushed to the server once
+ * (the store's `recorded` flag guards against double emits) so it
+ * round-trips through the session log.
  */
 export function DrillStatusBar() {
   const { t } = useI18n();
@@ -17,14 +22,20 @@ export function DrillStatusBar() {
   const distanceUnit = getDistanceUnit(unitSystem);
   const drill = useDrillStore((state) => state.drill);
   const results = useDrillStore((state) => state.results);
+  const recorded = useDrillStore((state) => state.recorded);
   const cancelDrill = useDrillStore((state) => state.cancelDrill);
+  const markRecorded = useDrillStore((state) => state.markRecorded);
+
+  useEffect(() => {
+    if (!drill || recorded || results.length < drill.targetShots) return;
+    socketService.recordDrillComplete(drillCompletePayload(drill, results));
+    markRecorded();
+  }, [drill, recorded, results, markRecorded]);
 
   if (!drill) return null;
 
   const complete = results.length >= drill.targetShots;
-  const hits = results.filter((result) => result.hit).length;
-  const avgCarry =
-    results.length > 0 ? results.reduce((sum, result) => sum + result.carryYd, 0) / results.length : 0;
+  const { hits, avgCarryYd } = drillSummary(results);
 
   return (
     <div className="drill-bar" role="status">
@@ -37,7 +48,7 @@ export function DrillStatusBar() {
             {t('drill.summary', {
               hits,
               total: drill.targetShots,
-              carry: formatDistance(avgCarry, unitSystem, 0),
+              carry: formatDistance(avgCarryYd, unitSystem, 0),
             })}
           </span>
           <PanelAction variant="secondary" onClick={cancelDrill}>

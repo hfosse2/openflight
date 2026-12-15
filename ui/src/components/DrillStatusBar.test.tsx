@@ -6,9 +6,11 @@ const { drillState } = vi.hoisted(() => ({
   drillState: {
     drill: null as DrillDefinition | null,
     results: [] as DrillResult[],
+    recorded: false,
     startDrill: () => {},
     cancelDrill: () => {},
     recordShot: () => {},
+    markRecorded: () => {},
   },
 }));
 
@@ -27,7 +29,47 @@ vi.mock('../stores/useDrillStore', () => ({
   ),
 }));
 
+import { drillCompletePayload, drillSummary } from '../utils/drill';
 import { DrillStatusBar } from './DrillStatusBar';
+
+const drill = { club: '7-iron', targetShots: 3, carryMinYd: 140, carryMaxYd: 155 };
+
+describe('drillSummary', () => {
+  it('counts hits and averages carries', () => {
+    const summary = drillSummary([
+      { timestamp: 'a', carryYd: 148, hit: true },
+      { timestamp: 'b', carryYd: 130, hit: false },
+    ]);
+
+    expect(summary.hits).toBe(1);
+    expect(summary.avgCarryYd).toBeCloseTo(139, 5);
+  });
+
+  it('averages to zero for empty results', () => {
+    expect(drillSummary([]).avgCarryYd).toBe(0);
+  });
+});
+
+describe('drillCompletePayload', () => {
+  it('maps the drill and results to the wire shape', () => {
+    const payload = drillCompletePayload(drill, [
+      { timestamp: 'a', carryYd: 148, hit: true },
+      { timestamp: 'b', carryYd: 120, hit: false },
+    ]);
+
+    expect(payload).toEqual({
+      club: '7-iron',
+      targetShots: 3,
+      carryMinYd: 140,
+      carryMaxYd: 155,
+      hits: 1,
+      results: [
+        { timestamp: 'a', carryYd: 148, hit: true },
+        { timestamp: 'b', carryYd: 120, hit: false },
+      ],
+    });
+  });
+});
 
 describe('DrillStatusBar', () => {
   it('renders nothing without an active drill', () => {

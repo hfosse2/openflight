@@ -15,12 +15,25 @@ export interface DrillResult {
   hit: boolean;
 }
 
+/** Wire shape of the completion summary pushed to the server log. */
+export interface DrillCompletePayload {
+  club: string;
+  targetShots: number;
+  carryMinYd: number;
+  carryMaxYd: number;
+  hits: number;
+  results: Array<{ timestamp: string; carryYd: number; hit: boolean }>;
+}
+
 interface DrillState {
   drill: DrillDefinition | null;
   results: DrillResult[];
+  /** True once the completion summary has been pushed to the server. */
+  recorded: boolean;
   startDrill: (drill: DrillDefinition) => void;
   cancelDrill: () => void;
   recordShot: (shot: Shot) => void;
+  markRecorded: () => void;
 }
 
 /**
@@ -33,10 +46,11 @@ interface DrillState {
 export const useDrillStore = create<DrillState>((set, get) => ({
   drill: null,
   results: [],
+  recorded: false,
 
-  startDrill: (drill) => set({ drill, results: [] }),
+  startDrill: (drill) => set({ drill, results: [], recorded: false }),
 
-  cancelDrill: () => set({ drill: null, results: [] }),
+  cancelDrill: () => set({ drill: null, results: [], recorded: false }),
 
   recordShot: (shot) => {
     const { drill, results } = get();
@@ -44,6 +58,9 @@ export const useDrillStore = create<DrillState>((set, get) => ({
     if (shot.club !== drill.club) return;
     if (isSwingSpeedShot(shot)) return;
     const carryYd = shot.carry_spin_adjusted ?? shot.estimated_carry_yards;
+    // A shot with no carry estimate cannot be scored; ignore it rather than
+    // record a phantom miss (and a NaN average).
+    if (typeof carryYd !== 'number' || !Number.isFinite(carryYd)) return;
     set({
       results: [
         ...results,
@@ -55,4 +72,6 @@ export const useDrillStore = create<DrillState>((set, get) => ({
       ],
     });
   },
+
+  markRecorded: () => set({ recorded: true }),
 }));

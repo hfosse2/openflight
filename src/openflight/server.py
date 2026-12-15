@@ -2430,6 +2430,80 @@ def handle_upload_cloud():
     threading.Thread(target=_run_cloud_push_for_ui, daemon=True).start()
 
 
+def _parse_drill_results(raw) -> Optional[list]:
+    """Normalize kiosk drill result rows, or None when any row is malformed.
+
+    Wire rows are camelCase (UI convention); log rows are snake_case (data
+    convention), matching every other kiosk->server event.
+    """
+    if not isinstance(raw, list):
+        return None
+    parsed = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            return None
+        timestamp = entry.get("timestamp")
+        carry = entry.get("carryYd")
+        hit = entry.get("hit")
+        if not isinstance(timestamp, str) or not isinstance(hit, bool):
+            return None
+        if isinstance(carry, bool) or not isinstance(carry, (int, float)):
+            return None
+        parsed.append({"timestamp": timestamp, "carry_yd": carry, "hit": hit})
+    return parsed
+
+
+def apply_drill_complete(payload=None):
+    """Persist a completed kiosk drill summary to the session log.
+
+    The drill lives on the kiosk; the log is the only durable record of it.
+    Returns a ``(body, status)`` tuple so the validation is testable without
+    a socket; the Socket.IO handler ignores it.
+    """
+    data = _payload_dict(payload)
+    club = data.get("club")
+    target_shots = data.get("targetShots")
+    carry_min = data.get("carryMinYd")
+    carry_max = data.get("carryMaxYd")
+    hits = data.get("hits")
+    results = _parse_drill_results(data.get("results"))
+
+    if not isinstance(club, str) or not club:
+        return {"error": "Invalid drill club"}, 400
+    if isinstance(target_shots, bool) or not isinstance(target_shots, int) or target_shots < 1:
+        return {"error": "Invalid target shot count"}, 400
+    for value in (carry_min, carry_max, hits):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            return {"error": "Invalid drill numbers"}, 400
+    if carry_min > carry_max:
+        return {"error": "Carry window inverted"}, 400
+    if hits < 0 or hits > target_shots:
+        return {"error": "Invalid hit count"}, 400
+    if results is None or len(results) != target_shots:
+        return {"error": "Invalid drill results"}, 400
+    if hits != sum(1 for row in results if row["hit"]):
+        return {"error": "Hit count disagrees with results"}, 400
+
+    session = get_session_logger()
+    if session is None:
+        return {"error": "Session logging unavailable"}, 503
+    session.log_drill_complete(
+        club=club,
+        target_shots=target_shots,
+        carry_min_yd=carry_min,
+        carry_max_yd=carry_max,
+        hits=hits,
+        results=results,
+    )
+    return {"status": "logged"}, 200
+
+
+@socketio.on("drill_complete")
+def handle_drill_complete(data=None):
+    """Record a completed kiosk drill summary in the session log."""
+    apply_drill_complete(data)
+
+
 @socketio.on("get_session")
 def handle_get_session():
     """Get current session data."""
