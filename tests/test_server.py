@@ -5676,3 +5676,91 @@ class TestDebugLoggingHandlerLifecycle:
         assert server_module.debug_log_file is None
         assert server_module.debug_radar_handlers == []
         assert server_module.debug_radar_logger_levels == []
+
+
+class TestDrillComplete:
+    """Kiosk drill summaries persist to the session log (Phase 5 drill mode)."""
+
+    @staticmethod
+    def _payload(**overrides):
+        payload = {
+            "club": "7-iron",
+            "targetShots": 2,
+            "carryMinYd": 140.0,
+            "carryMaxYd": 155.0,
+            "hits": 1,
+            "results": [
+                {"timestamp": "a", "carryYd": 148.0, "hit": True},
+                {"timestamp": "b", "carryYd": 120.0, "hit": False},
+            ],
+        }
+        payload.update(overrides)
+        return payload
+
+    def _run(self, monkeypatch, payload):
+        logged = []
+        session = SimpleNamespace(
+            log_drill_complete=lambda **kwargs: logged.append(kwargs),
+        )
+        monkeypatch.setattr(server_module, "get_session_logger", lambda: session)
+        result = server_module.apply_drill_complete(payload)
+        return result, logged
+
+    def test_valid_summary_is_logged_with_snake_case_fields(self, monkeypatch):
+        result, logged = self._run(monkeypatch, self._payload())
+
+        assert result == ({"status": "logged"}, 200)
+        assert logged[0] == {
+            "club": "7-iron",
+            "target_shots": 2,
+            "carry_min_yd": 140.0,
+            "carry_max_yd": 155.0,
+            "hits": 1,
+            "results": [
+                {"timestamp": "a", "carry_yd": 148.0, "hit": True},
+                {"timestamp": "b", "carry_yd": 120.0, "hit": False},
+            ],
+        }
+
+    def test_missing_or_blank_club_is_rejected(self, monkeypatch):
+        for payload in (self._payload(club=""), self._payload(club=None)):
+            result, logged = self._run(monkeypatch, payload)
+            assert result[1] == 400
+            assert logged == []
+
+    def test_non_integer_target_is_rejected(self, monkeypatch):
+        # bool is an int subclass; True must not pass as a target count.
+        for target in ("10", 0, -1, True, 1.5):
+            result, _ = self._run(monkeypatch, self._payload(targetShots=target))
+            assert result[1] == 400
+
+    def test_inverted_carry_window_is_rejected(self, monkeypatch):
+        result, _ = self._run(monkeypatch, self._payload(carryMinYd=160.0, carryMaxYd=155.0))
+        assert result[1] == 400
+
+    def test_hit_count_must_agree_with_results(self, monkeypatch):
+        result, _ = self._run(monkeypatch, self._payload(hits=2))
+        assert result[1] == 400
+
+    def test_malformed_result_rows_are_rejected(self, monkeypatch):
+        for results in (
+            "not-a-list",
+            [{"timestamp": "a", "carryYd": "148", "hit": True}],
+            [{"timestamp": "a", "carryYd": 148.0, "hit": "yes"}],
+            [{"timestamp": 5, "carryYd": 148.0, "hit": True}],
+        ):
+            result, _ = self._run(monkeypatch, self._payload(results=results))
+            assert result[1] == 400
+
+    def test_result_count_must_match_target(self, monkeypatch):
+        result, _ = self._run(monkeypatch, self._payload(results=[{"timestamp": "a", "carryYd": 148.0, "hit": True}]))
+        assert result[1] == 400
+
+    def test_non_dict_payload_is_rejected(self, monkeypatch):
+        result, _ = self._run(monkeypatch, None)
+        assert result[1] == 400
+
+    def test_without_session_logger_returns_unavailable(self, monkeypatch):
+        monkeypatch.setattr(server_module, "get_session_logger", lambda: None)
+        result = server_module.apply_drill_complete(self._payload())
+        assert result == ({"error": "Session logging unavailable"}, 503)

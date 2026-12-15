@@ -348,6 +348,51 @@ class TestLogCameraCapture:
         assert entry["metadata"]["frame_count"] == 48
 
 
+class TestLogDrillComplete:
+    """Tests for the kiosk drill summary entry (Phase 5 drill mode)."""
+
+    def test_drill_complete_writes_summary_and_results(self, tmp_path):
+        logger = SessionLogger(log_dir=tmp_path, enabled=True)
+        logger.start_session(mode="rolling-buffer", trigger_type="sound")
+
+        logger.log_drill_complete(
+            club="7-iron",
+            target_shots=2,
+            carry_min_yd=140.0,
+            carry_max_yd=155.0,
+            hits=1,
+            results=[
+                {"timestamp": "a", "carry_yd": 148.0, "hit": True},
+                {"timestamp": "b", "carry_yd": 120.0, "hit": False},
+            ],
+        )
+
+        entry = json.loads(logger.session_path.read_text().strip().split("\n")[-1])
+        assert entry["type"] == "drill_complete"
+        assert entry["club"] == "7-iron"
+        assert entry["target_shots"] == 2
+        assert entry["carry_min_yd"] == 140.0
+        assert entry["carry_max_yd"] == 155.0
+        assert entry["hits"] == 1
+        assert entry["results"][1] == {"timestamp": "b", "carry_yd": 120.0, "hit": False}
+
+    def test_drill_complete_skipped_when_disabled(self, tmp_path):
+        logger = SessionLogger(log_dir=tmp_path, enabled=False)
+        logger.start_session(mode="rolling-buffer")
+
+        # A disabled logger has no session file; the call must be a no-op
+        # rather than an exception (the kiosk emits regardless of server config).
+        logger.log_drill_complete(
+            club="driver",
+            target_shots=1,
+            carry_min_yd=200.0,
+            carry_max_yd=250.0,
+            hits=1,
+            results=[{"timestamp": "a", "carry_yd": 220.0, "hit": True}],
+        )
+        assert logger.session_path is None
+
+
 class TestLogKld7Buffer:
     """Tests for the K-LD7 ring buffer logging method."""
 

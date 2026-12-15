@@ -3,6 +3,7 @@ import { useSystemStore } from '../stores/useSystemStore';
 import { useShotStore } from '../stores/useShotStore';
 import { useCameraStore, type CameraCaptureSettings } from '../stores/useCameraStore';
 import { useDebugStore } from '../stores/useDebugStore';
+import type { DrillCompletePayload } from '../stores/useDrillStore';
 import {
   type Shot,
   type SessionState,
@@ -232,6 +233,14 @@ class SocketService {
 
   setClub(club: string) {
     this.socket?.emit('set_club', { club });
+  }
+
+  /**
+   * Push a completed drill summary to the server so it round-trips through
+   * the session log (the drill itself lives on the kiosk only).
+   */
+  recordDrillComplete(payload: DrillCompletePayload) {
+    this.socket?.emit('drill_complete', payload);
   }
 
   setTrainingImplement(implement: string) {

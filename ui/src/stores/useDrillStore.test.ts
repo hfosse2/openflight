@@ -64,6 +64,31 @@ describe('useDrillStore', () => {
     expect(results.every((r) => r.timestamp !== 'd')).toBe(true);
   });
 
+  it('ignores shots without a carry estimate', () => {
+    useDrillStore.getState().startDrill(drill);
+    useDrillStore.getState().recordShot(
+      shot({ carry_spin_adjusted: null, estimated_carry_yards: undefined })
+    );
+
+    expect(useDrillStore.getState().results).toHaveLength(0);
+  });
+
+  it('tracks the recorded flag across lifecycle transitions', () => {
+    expect(useDrillStore.getState().recorded).toBe(false);
+    useDrillStore.getState().startDrill(drill);
+    useDrillStore.getState().recordShot(shot());
+    useDrillStore.getState().markRecorded();
+    expect(useDrillStore.getState().recorded).toBe(true);
+
+    useDrillStore.getState().startDrill({ ...drill, targetShots: 5 });
+    expect(useDrillStore.getState().recorded).toBe(false);
+
+    useDrillStore.getState().recordShot(shot());
+    useDrillStore.getState().markRecorded();
+    useDrillStore.getState().cancelDrill();
+    expect(useDrillStore.getState().recorded).toBe(false);
+  });
+
   it('does nothing without an active drill', () => {
     useDrillStore.getState().recordShot(shot());
 
