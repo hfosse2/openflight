@@ -72,6 +72,9 @@ export interface Shot {
   landing_speed_mph?: number | null;
   landing_angle_deg?: number | null;
   total_yards?: number | null;
+  // Signed landing lateral offset from the physics simulator (yards, right
+  // positive). Null when the simulator did not run (table carry).
+  lateral_yards?: number | null;
   swing_speed_duration_ms?: number;
   swing_speed_reading_count?: number;
   swing_speed_trigger_mph?: number;
@@ -281,4 +284,125 @@ export function computeStats(shots: Shot[]): SessionStats {
 export function getUniqueClubs(shots: Shot[]): string[] {
   const clubs = new Set(shots.map((s) => s.club));
   return Array.from(clubs);
+}
+
+export interface DispersionStats {
+  /** Shots with both a carry and a simulator lateral offset. */
+  shot_count: number;
+  /** Every shot in the group, including ones without lateral data. */
+  total_shots: number;
+  mean_carry_yards: number | null;
+  stdev_carry_yards: number | null;
+  /** Signed bias in yards; positive = right of the mean line. */
+  mean_lateral_yards: number | null;
+  stdev_lateral_yards: number | null;
+  /** Share of contributing shots that landed left of the target line, 0-100. */
+  left_share_pct: number | null;
+  /** 1-sigma covariance-ellipse semi-axes, in yards (needs >= 2 shots). */
+  semi_major_yards: number | null;
+  semi_minor_yards: number | null;
+  /**
+   * Major-axis orientation in degrees, measured counter-clockwise from the
+   * +lateral (right) axis in the lateral/carry plot plane.
+   */
+  ellipse_angle_deg: number | null;
+}
+
+export interface DispersionPoint {
+  lateral: number;
+  carry: number;
+}
+
+const EMPTY_DISPERSION: DispersionStats = {
+  shot_count: 0,
+  total_shots: 0,
+  mean_carry_yards: null,
+  stdev_carry_yards: null,
+  mean_lateral_yards: null,
+  stdev_lateral_yards: null,
+  left_share_pct: null,
+  semi_major_yards: null,
+  semi_minor_yards: null,
+  ellipse_angle_deg: null,
+};
+
+/**
+ * Extract (lateral, carry) pairs for the shots that contribute to dispersion:
+ * those with a simulator lateral offset and a positive carry. Table-carry
+ * shots are dropped here but counted by computeDispersion's total_shots,
+ * mirroring the quality-gated camera metrics (audited, never failed).
+ */
+export function dispersionPoints(shots: Shot[]): DispersionPoint[] {
+  const carryOf = (shot: Shot): number => shot.carry_spin_adjusted ?? shot.estimated_carry_yards;
+  return shots
+    .filter(
+      (shot) => shot.lateral_yards !== null && shot.lateral_yards !== undefined && carryOf(shot) > 0
+    )
+    .map((shot) => ({ lateral: shot.lateral_yards as number, carry: carryOf(shot) }));
+}
+
+/**
+ * Dispersion of a shot group (typically one club): carry spread, lateral
+ * bias, and the 1-sigma covariance ellipse in (lateral, carry) space.
+ */
+export function computeDispersion(shots: Shot[]): DispersionStats {
+  const points = dispersionPoints(shots);
+  const n = points.length;
+  if (n === 0) {
+    return { ...EMPTY_DISPERSION, total_shots: shots.length };
+  }
+
+  const laterals = points.map((p) => p.lateral);
+  const carries = points.map((p) => p.carry);
+  const mean = (arr: number[]) => arr.reduce((sum, x) => sum + x, 0) / arr.length;
+  const meanLateral = mean(laterals);
+  const meanCarry = mean(carries);
+  const sampleVariance = (arr: number[], meanValue: number) =>
+    arr.reduce((sum, x) => sum + (x - meanValue) ** 2, 0) / (n - 1);
+
+  let stdevLateral: number | null = null;
+  let stdevCarry: number | null = null;
+  let semiMajor: number | null = null;
+  let semiMinor: number | null = null;
+  let angleDeg: number | null = null;
+
+  if (n >= 2) {
+    const varLateral = sampleVariance(laterals, meanLateral);
+    const varCarry = sampleVariance(carries, meanCarry);
+    const covLateralCarry =
+      points.reduce((sum, p) => sum + (p.lateral - meanLateral) * (p.carry - meanCarry), 0) /
+      (n - 1);
+    stdevLateral = Math.sqrt(varLateral);
+    stdevCarry = Math.sqrt(varCarry);
+
+    // Covariance ellipse: eigendecomposition of [[var_l, cov_lc], [cov_lc, var_c]].
+    const trace = varLateral + varCarry;
+    const det = varLateral * varCarry - covLateralCarry ** 2;
+    const disc = Math.sqrt(Math.max(0, trace * trace - 4 * det));
+    const lambdaMax = (trace + disc) / 2;
+    const lambdaMin = Math.max(0, (trace - disc) / 2);
+    semiMajor = Math.sqrt(lambdaMax);
+    semiMinor = Math.sqrt(lambdaMin);
+
+    // Major eigenvector direction: (cov_lc, lambdaMax - var_l) when there is
+    // correlation, otherwise the axis with the larger variance.
+    if (Math.abs(covLateralCarry) > 1e-12) {
+      angleDeg = (Math.atan2(lambdaMax - varLateral, covLateralCarry) * 180) / Math.PI;
+    } else {
+      angleDeg = varLateral >= varCarry ? 0 : 90;
+    }
+  }
+
+  return {
+    shot_count: n,
+    total_shots: shots.length,
+    mean_carry_yards: meanCarry,
+    stdev_carry_yards: stdevCarry,
+    mean_lateral_yards: meanLateral,
+    stdev_lateral_yards: stdevLateral,
+    left_share_pct: (100 * laterals.filter((lateral) => lateral < 0).length) / n,
+    semi_major_yards: semiMajor,
+    semi_minor_yards: semiMinor,
+    ellipse_angle_deg: angleDeg,
+  };
 }

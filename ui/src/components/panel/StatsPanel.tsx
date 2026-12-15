@@ -1,8 +1,10 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Shot } from '../../types/shot';
 import {
+  computeDispersion,
   computeStats,
   computeSwingSpeedStats,
+  dispersionPoints,
   filterShotsByProfile,
   getUniqueClubs,
   isSwingSpeedShot,
@@ -13,6 +15,7 @@ import { useI18n } from '../../i18n/useI18n';
 import { formatDistance, formatSpeed, getDistanceUnit, getSpeedUnit } from '../../utils/units';
 import { MetricCard } from '../ui/MetricCard';
 import { PanelHeader } from './PanelHeader';
+import { DispersionPlot } from './DispersionPlot';
 
 interface StatsPanelProps {
   shots: Shot[];
@@ -73,6 +76,27 @@ export function StatsPanel({ shots, activeClub, profileId, profileName, headerAc
   const stats = useMemo(() => computeStats(filteredShots), [filteredShots]);
   const swingStats = useMemo(() => computeSwingSpeedStats(filteredShots), [filteredShots]);
   const isSwingSpeedSession = filteredShots.length > 0 && filteredShots.every(isSwingSpeedShot);
+  const dispersion = useMemo(() => computeDispersion(filteredShots), [filteredShots]);
+  const plotPoints = useMemo(() => dispersionPoints(filteredShots), [filteredShots]);
+
+  const bias = dispersion.mean_lateral_yards;
+  const biasLabel =
+    bias === null
+      ? '—'
+      : Math.abs(bias) < 1
+        ? t('stats.dispersionStraight')
+        : t(bias > 0 ? 'stats.dispersionBiasRight' : 'stats.dispersionBiasLeft', {
+            value: Math.abs(bias).toFixed(1),
+            unit: distanceUnit,
+          });
+  const spreadCarry = dispersion.stdev_carry_yards === null ? '—' : dispersion.stdev_carry_yards.toFixed(0);
+  const spreadLateral =
+    dispersion.stdev_lateral_yards === null ? '—' : dispersion.stdev_lateral_yards.toFixed(1);
+  const leftShare = dispersion.left_share_pct ?? 0;
+  const sideLabel =
+    leftShare >= 50
+      ? t('stats.dispersionPctLeft', { pct: Math.round(leftShare) })
+      : t('stats.dispersionPctRight', { pct: Math.round(100 - leftShare) });
 
   const tiles: StatTile[] = useMemo(() => {
     if (isSwingSpeedSession) {
@@ -176,6 +200,34 @@ export function StatsPanel({ shots, activeClub, profileId, profileName, headerAc
             ))}
           </div>
         )}
+        {selectedClub !== null && !isSwingSpeedSession ? (
+          <div className="stats-panel__dispersion">
+            <div className="stats-panel__dispersion-header">
+              <span className="stats-panel__dispersion-title">{t('stats.dispersion')}</span>
+              <span className="stats-panel__dispersion-club">{selectedClub.toUpperCase()}</span>
+            </div>
+            {dispersion.shot_count > 0 ? (
+              <>
+                <div className="stats-panel__dispersion-readout">
+                  <span className="stats-panel__dispersion-bias">{biasLabel}</span>
+                  <span className="stats-panel__dispersion-side">{sideLabel}</span>
+                  <span className="stats-panel__dispersion-detail">
+                    {t('stats.dispersionSpread', { carry: spreadCarry, lateral: spreadLateral })}
+                  </span>
+                  <span className="stats-panel__dispersion-sample">
+                    {t('stats.dispersionSample', {
+                      count: dispersion.shot_count,
+                      total: dispersion.total_shots,
+                    })}
+                  </span>
+                </div>
+                <DispersionPlot points={plotPoints} stats={dispersion} />
+              </>
+            ) : (
+              <div className="stats-panel__dispersion-empty">{t('stats.dispersionNeedsBallistics')}</div>
+            )}
+          </div>
+        ) : null}
       </div>
     </div>
   );

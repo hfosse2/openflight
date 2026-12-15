@@ -190,4 +190,60 @@ describe('StatsPanel', () => {
     expect(css).toMatch(/\.stats-panel \{[^}]*background: var\(--color-surface\)/);
     expect(css).not.toMatch(/\.stats-panel__grid \.metric-card--label-above \{[^}]*align-content: center/);
   });
+
+  it('shows the per-club dispersion block with bias, spread, and plot', () => {
+    const html = render([
+      makeShot({ lateral_yards: 6, carry_spin_adjusted: 250 }),
+      makeShot({ lateral_yards: 2, carry_spin_adjusted: 260, timestamp: 'b' }),
+    ]);
+
+    expect(html).toContain('stats-panel__dispersion');
+    expect(html).toContain('>Dispersion<');
+    expect(html).toContain('4.0 yds right'); // mean lateral of 6 and 2
+    expect(html).toContain('100% right'); // neither shot left of the target line
+    expect(html).toContain('Carry ±7 · lateral ±2.8'); // stdevs 7.07 and 2.83
+    expect(html).toContain('2 of 2 shots');
+    expect(html).toContain('dispersion-plot');
+    expect(html.match(/dispersion-plot__point/g)).toHaveLength(2);
+  });
+
+  it('labels a left bias and calls a sub-yard bias straight', () => {
+    const left = render([
+      makeShot({ lateral_yards: -6, carry_spin_adjusted: 250 }),
+      makeShot({ lateral_yards: -2, carry_spin_adjusted: 260, timestamp: 'b' }),
+    ]);
+    expect(left).toContain('4.0 yds left');
+    expect(left).toContain('100% left');
+
+    const straight = render([
+      makeShot({ lateral_yards: 0.4, carry_spin_adjusted: 250 }),
+      makeShot({ lateral_yards: -0.2, carry_spin_adjusted: 260, timestamp: 'b' }),
+    ]);
+    expect(straight).toContain('Straight');
+    expect(straight).toContain('50% left');
+  });
+
+  it('explains when no shot carries simulator lateral data', () => {
+    const html = render([makeShot()]);
+
+    expect(html).toContain('stats-panel__dispersion');
+    expect(html).toContain('Simulator shots add lateral dispersion data');
+    expect(html).not.toContain('dispersion-plot');
+  });
+
+  it('hides dispersion while All is selected', () => {
+    // Active club has no shots → the panel falls back to All.
+    const html = render([makeShot()], 'sw');
+
+    expect(html).not.toContain('stats-panel__dispersion');
+  });
+
+  it('hides dispersion for swing-speed sessions', () => {
+    const html = render(
+      [makeShot({ mode: 'swing-speed', club: 'Swing Speed', lateral_yards: 3 })],
+      'Swing Speed'
+    );
+
+    expect(html).not.toContain('stats-panel__dispersion');
+  });
 });
