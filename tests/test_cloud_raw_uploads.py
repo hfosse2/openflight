@@ -184,6 +184,71 @@ class TestRawPush:
         assert len(client.capture_calls) == 1
         assert [c["shot_number"] for c in spool.pending_captures(path)] == [1, 2]
 
+
+class TestPathConfinement:
+    """Corrupt markers must not make the uploader read or send arbitrary files."""
+
+    def test_capture_outside_log_dir_is_parked_not_uploaded(self, tmp_path):
+        outside = tmp_path.parent / "outside_jail.l3dump"
+        outside.write_bytes(DUMP)
+        try:
+            path = _raw_session(tmp_path, (1, str(outside)))
+            client = FakeClient(uploads=[_ok_session()])
+            commands.cmd_push(_raw_config(), tmp_path, client, out=lambda _m: None)
+            assert client.capture_calls == []
+            parked = spool.read_pushed(path)["captures_parked"]
+            assert [(p["shot_number"], p["reason"]) for p in parked] == [(1, "outside_log_dir")]
+        finally:
+            outside.unlink(missing_ok=True)
+
+    def test_symlink_escaping_the_log_dir_is_parked(self, tmp_path):
+        outside = tmp_path.parent / "secret_jail.l3dump"
+        outside.write_bytes(DUMP)
+        link_dir = tmp_path / "iwr6843"
+        link_dir.mkdir(exist_ok=True)
+        link = link_dir / "sneaky.l3dump"
+        link.symlink_to(outside)
+        try:
+            path = _raw_session(tmp_path, (1, str(link)))
+            client = FakeClient(uploads=[_ok_session()])
+            commands.cmd_push(_raw_config(), tmp_path, client, out=lambda _m: None)
+            assert client.capture_calls == []
+            parked = spool.read_pushed(path)["captures_parked"]
+            assert [(p["shot_number"], p["reason"]) for p in parked] == [(1, "outside_log_dir")]
+        finally:
+            outside.unlink(missing_ok=True)
+
+    def test_unsafe_session_id_parks_instead_of_retrying(self, tmp_path):
+        _raw_session(tmp_path)
+
+        class BadIdClient(FakeClient):
+            def upload_session(self, session_id, body):
+                raise ValueError("invalid session_id: '../x'")
+
+        client = BadIdClient()
+        summary = commands.cmd_push(_raw_config(), tmp_path, client, out=lambda _m: None)
+
+        assert summary["parked"] == 1
+        session = tmp_path / "session_20260929_100000_range.jsonl"
+        assert spool.is_parked(session)
+        assert not spool.is_pushed(session)
+        parked = json.loads((tmp_path / (session.name + spool.PARKED_SUFFIX)).read_text())
+        assert parked["reason"] == "invalid_session_id"
+
+    def test_unsafe_capture_id_parks_capture(self, tmp_path):
+        dump = _dump(tmp_path, "d1.l3dump")
+        path = _raw_session(tmp_path, (1, str(dump)))
+
+        class BadKindClient(FakeClient):
+            def upload_capture(self, session_id, kind, shot_number, data, filename=None):
+                raise ValueError("invalid capture kind: '../x'")
+
+        client = BadKindClient(uploads=[_ok_session()])
+        commands.cmd_push(_raw_config(), tmp_path, client, out=lambda _m: None)
+
+        parked = spool.read_pushed(path)["captures_parked"]
+        assert [(p["shot_number"], p["reason"]) for p in parked] == [(1, "invalid_capture_id")]
+
     def test_dry_run_lists_dumps_without_uploading(self, tmp_path):
         dump = _dump(tmp_path, "d1.l3dump")
         _raw_session(tmp_path, (1, str(dump)))
