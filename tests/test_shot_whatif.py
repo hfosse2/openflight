@@ -1,8 +1,8 @@
-"""What-if ballistics sandbox: sweep parsing, base conditions, CLI.
+"""What-if ballistics sandbox CLI: session loading, base merging, exit codes.
 
-The physics itself is openflight.ballistics (tested separately); these tests
-cover the sandbox around it — offset generation, manual/session base merging,
-sweep application, and the CLI exit codes.
+The sweep engine itself is openflight.whatif (tested in test_whatif.py) and
+the physics is openflight.ballistics (tested separately); these tests cover
+the terminal wrapper around them.
 """
 
 from __future__ import annotations
@@ -26,23 +26,6 @@ def _ns(**kw) -> argparse.Namespace:
     defaults = {"ball_speed": None, "launch": None, "hlaunch": None, "spin": None, "axis": None}
     defaults.update(kw)
     return argparse.Namespace(**defaults)
-
-
-# -----------------------------------------------------------------
-# Sweep offsets
-# -----------------------------------------------------------------
-
-
-def test_sweep_offsets_inclusive() -> None:
-    assert sw._sweep_offsets(-500, 500, 250) == [-500.0, -250.0, 0.0, 250.0, 500.0]
-    assert sw._sweep_offsets(0, 2, 1) == [0.0, 1.0, 2.0]
-    # Reversed bounds are swapped, not dropped.
-    assert sw._sweep_offsets(2, -2, 2) == [-2.0, 0.0, 2.0]
-
-
-def test_sweep_offsets_bad_step() -> None:
-    with pytest.raises(SystemExit):
-        sw._sweep_offsets(0, 10, 0)
 
 
 # -----------------------------------------------------------------

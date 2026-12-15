@@ -11,6 +11,7 @@ export { ClearSessionDialog } from './ClearSessionDialog';
 export { SimulateBubble } from './SimulateBubble';
 export { StatsPanel } from './StatsPanel';
 export { TrendsPanel } from './TrendsPanel';
+export { AnalysisPanel } from './AnalysisPanel';
 export { DrillSetupOverlay } from './DrillSetupOverlay';
 export { ShotsPanel } from './ShotsPanel';
 export { CameraPanel } from './CameraPanel';

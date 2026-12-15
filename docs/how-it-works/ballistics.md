@@ -137,6 +137,12 @@ parameter while the rest stay put, so the result reads as a clean "what if only
 this changed" answer. It runs the identical deterministic model, so its baseline
 matches the carry the kiosk shows for that shot.
 
+The same engine powers the kiosk's **Analysis** tab: the sweep logic lives in
+`openflight.whatif`, exposed over `POST /api/whatif`, and the tab pairs it with
+the session coach (carry trend, dispersion, directional bias, consistency) over
+the live session. `--mock` mode runs a ported copy of the model in the mock
+server, so the tab works without hardware.
+
 ## Related
 
 - [Rolling buffer & spin detection](rolling-buffer.md) — where spin comes from

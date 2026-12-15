@@ -77,6 +77,7 @@ from .speed_correction import correct_ball_speed
 from .spin_estimate import calculated_spin_rpm
 from .startup_status import StartupStatusReporter, configured_startup_components
 from .swing_speed import SwingSpeedEvent
+from .whatif import WhatIfError, report_from_payload
 
 # Configure logging
 logger = logging.getLogger(__name__)
@@ -1271,6 +1272,22 @@ def api_club_selection():
     if request.method == "GET":
         return current_club_selection()
     return apply_club_selection(request.get_json(silent=True))
+
+
+@app.route("/api/whatif", methods=["POST"])
+def api_whatif():
+    """Re-simulate a shot with perturbed launch conditions (what-if sandbox).
+
+    Body: ``{"base": {ball_speed_mph, launch_angle_v, spin_rpm,
+    launch_angle_h?, spin_axis_deg?}, "sweeps": [[param, from, to, step],
+    ...], "air_density": 1.225?}``. Returns the baseline plus one
+    sweep-at-a-time report; see :mod:`openflight.whatif`.
+    """
+    try:
+        report = report_from_payload(request.get_json(silent=True))
+    except WhatIfError as exc:
+        return jsonify({"error": str(exc)}), 400
+    return jsonify(report), 200
 
 
 @app.route("/<path:path>")
@@ -2590,7 +2607,9 @@ _manual_radar_recovery_lock = threading.Lock()
 @socketio.on("reinitialize_radar")
 def handle_reinitialize_radar():
     """Operator-requested OPS recovery; sound-trigger mode only, no flash writes."""
-    from .rolling_buffer.monitor import RollingBufferMonitor  # pylint: disable=import-outside-toplevel
+    from .rolling_buffer.monitor import (
+        RollingBufferMonitor,  # pylint: disable=import-outside-toplevel
+    )
 
     if mock_mode or not isinstance(monitor, RollingBufferMonitor):
         return {"ok": False, "message": "Recovery requires a real rolling-buffer radar"}

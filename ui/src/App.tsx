@@ -18,6 +18,7 @@ import { CameraReplayDialog } from './components/CameraReplayDialog';
 import { DrillStatusBar } from './components/DrillStatusBar';
 import { Flight3DOverlay } from './components/Flight3DOverlay';
 import {
+  AnalysisPanel,
   CameraPanel,
   DrillSetupOverlay,
   LivePanel,
@@ -380,6 +381,9 @@ function AppContent() {
         )}
         {currentView === 'trends' && (
           <TrendsPanel shots={shots} profileId={activeProfileId} profileName={activeProfileName} />
+        )}
+        {currentView === 'analysis' && (
+          <AnalysisPanel shots={profileShots} profileName={activeProfileName} />
         )}
         {currentView === 'shots' && (
           <ShotsPanel

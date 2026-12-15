@@ -9,6 +9,7 @@ import { createServer } from 'node:http';
 import { Server } from 'socket.io';
 import { registerHandlers } from './handlers.js';
 import { MockSession } from './session.js';
+import { MockWhatIfError, reportFromPayload } from './whatif.js';
 
 const PORT = Number(process.env.MOCK_PORT ?? 8080);
 const MOCK_REPLAY_MP4 = Buffer.from(
@@ -43,6 +44,20 @@ app.get('/api/camera/replays/:replayId/video', (_req, res) => {
 
 app.get('/health', (_req, res) => {
   res.json({ ok: true, mock: true });
+});
+
+// What-if sandbox: a compact port of the Python physics (mock-server/whatif.ts),
+// so the Analysis tab works in --mock mode with real numbers.
+app.post('/api/whatif', (req, res) => {
+  try {
+    res.json(reportFromPayload(req.body));
+  } catch (error) {
+    if (error instanceof MockWhatIfError) {
+      res.status(400).json({ error: error.message });
+      return;
+    }
+    throw error;
+  }
 });
 
 const httpServer = createServer(app);

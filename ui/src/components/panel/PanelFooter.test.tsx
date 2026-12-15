@@ -1,7 +1,7 @@
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { PanelFooter } from './PanelFooter';
-import type { PanelView } from './views';
+import { PANEL_VIEWS, type PanelView } from './views';
 import type { PowerStatus } from '../../types/power';
 
 function render(
@@ -118,6 +118,7 @@ describe('PanelFooter', () => {
     expect(html).toContain('panel-footer__nav');
     expect(html).toContain('panel-footer__tabs');
     expect(html).toContain('aria-label="Panels"');
-    expect(html.match(/panel-header__divider/g)).toHaveLength(6);
+    // One divider between each pair of tabs.
+    expect(html.match(/panel-header__divider/g)).toHaveLength(PANEL_VIEWS.length - 1);
   });
 });

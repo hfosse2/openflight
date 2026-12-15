@@ -2190,3 +2190,172 @@
 .flight3d__canvas canvas {
   display: block;
 }
+
+/* ------------------------------------------------------------- analysis -- */
+
+.analysis-panel {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.analysis-panel__section {
+  padding: 18px 26px 22px;
+}
+
+.analysis-panel__section + .analysis-panel__section {
+  border-top: 1px solid var(--color-border);
+}
+
+.analysis-panel__heading {
+  margin: 0 0 10px;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.analysis-panel__detail {
+  margin: 0 0 14px;
+  font-size: 0.75rem;
+  color: var(--color-text-faint);
+}
+
+.analysis-panel__insights {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.analysis-panel__insight {
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  white-space: pre-line;
+}
+
+.analysis-panel__empty {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 0;
+}
+
+.analysis-panel__empty-title {
+  font-weight: 700;
+  font-size: 0.8125rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.analysis-panel__empty-detail {
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.analysis-panel__controls {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.analysis-panel__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-weight: 600;
+  font-size: 0.5625rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-text-faint);
+}
+
+.analysis-panel__field select,
+.analysis-panel__field input {
+  height: 40px;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 0.875rem;
+  letter-spacing: 0;
+  text-transform: none;
+  touch-action: manipulation;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.analysis-panel__field--shot select {
+  width: 100%;
+  min-height: 44px;
+  appearance: auto;
+}
+
+.analysis-panel__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.analysis-panel__range {
+  display: flex;
+  gap: 10px;
+}
+
+.analysis-panel__range .analysis-panel__field {
+  flex: 1;
+  min-width: 0;
+}
+
+.analysis-panel__error {
+  margin: 12px 0 0;
+  font-size: 0.8125rem;
+  color: var(--color-error);
+}
+
+.analysis-panel__table {
+  width: 100%;
+  margin-top: 14px;
+  border-collapse: collapse;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.analysis-panel__table th {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 0.5625rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-align: right;
+  color: var(--color-text-faint);
+}
+
+.analysis-panel__table th:first-child {
+  text-align: left;
+}
+
+.analysis-panel__table td {
+  padding: 7px 8px;
+  border-bottom: 1px solid var(--color-border);
+  text-align: right;
+}
+
+.analysis-panel__table td:first-child {
+  text-align: left;
+  white-space: nowrap;
+}
+
+.analysis-panel__row--baseline td {
+  background: var(--color-surface);
+  font-weight: 700;
+}
