@@ -654,6 +654,45 @@ class TestWaitForHardwareTrigger:
         assert response == b"".join(self._DUMP).decode("ascii")
         assert time.time() - start < 1.0
 
+    def test_complete_dump_sets_last_dump_complete(self):
+        """Closing the Q array is confirmed completeness."""
+        radar = self._radar(_ScheduledSerial([(0.05, b"".join(self._DUMP))]))
+        response = radar.wait_for_hardware_trigger(timeout=5.0)
+        assert response == b"".join(self._DUMP).decode("ascii")
+        assert radar.last_dump_complete is True
+
+    def test_truncated_dump_is_reported_incomplete(self):
+        """A Q array that never closes must not be mistaken for a complete dump."""
+        partial = b"".join(self._DUMP[:-1]) + b'{"Q":[2048,2050'
+        radar = self._radar(_ScheduledSerial([(0.05, partial)]))
+        response = radar.wait_for_hardware_trigger(timeout=1.5, dump_grace=1.0)
+        assert '"Q"' in response  # partial data still returned
+        assert radar.last_dump_complete is False
+
+    def test_wall_clock_step_does_not_truncate_the_dump(self, monkeypatch):
+        """An NTP step forward mid-dump must not cut the read short.
+
+        The read loop paces on time.monotonic(); a wall-clock jump of an
+        hour would end the old time.time() deadline instantly (and a backward
+        step would wedge it). The dump must arrive complete either way.
+        """
+        import openflight.ops243 as ops243_module
+
+        real_time = ops243_module.time
+
+        class _SteppedWallClock:
+            def __getattr__(self, name):
+                return getattr(real_time, name)
+
+            def time(self):
+                return real_time.time() + 3600.0
+
+        monkeypatch.setattr(ops243_module, "time", _SteppedWallClock())
+        radar = self._radar(_ScheduledSerial([(0.05, b"".join(self._DUMP))]))
+        response = radar.wait_for_hardware_trigger(timeout=0.4, dump_grace=1.0)
+        assert response == b"".join(self._DUMP).decode("ascii")
+        assert radar.last_dump_complete is True
+
     def test_idle_wait_can_be_cancelled_for_fast_shutdown(self):
         """Shutdown should not wait for the normal 30-second trigger timeout."""
         parameters = inspect.signature(OPS243Radar.wait_for_hardware_trigger).parameters

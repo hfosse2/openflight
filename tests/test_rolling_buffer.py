@@ -675,6 +675,19 @@ class TestHardwareTriggeredCapture:
         radar.rearm_internal_speed_trigger.assert_called_once_with(30)
         assert trigger.drain_diagnostics()[0]["reason"] == "parse_failed"
 
+    def test_truncated_dump_reports_explainable_reason(self):
+        """A dump the reader never saw close is a wire truncation, not garbage."""
+        radar = MagicMock()
+        radar.wait_for_hardware_trigger.return_value = "not-json"
+        radar.last_dump_complete = False
+        processor = MagicMock()
+        processor.parse_capture.return_value = None
+
+        trigger = HardwareTriggeredCapture()
+
+        assert trigger.wait_for_trigger(radar, processor, timeout=1.0) is None
+        assert trigger.drain_diagnostics()[0]["reason"] == "truncated_dump"
+
     def test_retains_valid_capture_when_rearm_reports_busy_radar(self):
         """A re-arm failure is recoverable and does not discard the received shot."""
         radar = MagicMock()
@@ -806,6 +819,23 @@ class TestSoundTriggerTimestampPropagation:
             '{"sample_time": 0.0}',
             first_byte_timestamp=12345.678,
         )
+        radar.rearm_rolling_buffer.assert_called_once_with(12)
+
+    def test_sound_trigger_truncated_dump_reports_explainable_reason(self):
+        """The sound-trigger path makes the same truncation-vs-garbage split."""
+        from openflight.rolling_buffer.trigger import SoundTrigger
+
+        radar = MagicMock()
+        radar.wait_for_hardware_trigger.return_value = '{"sample_time": 0.0}\r\n{"I": [2048'
+        radar.last_hardware_trigger_first_byte_timestamp = 12345.678
+        radar.rolling_buffer_rearm_pending = False
+        radar.last_dump_complete = False
+        processor = MagicMock()
+        processor.parse_capture.return_value = None
+
+        trigger = SoundTrigger(pre_trigger_segments=12)
+        assert trigger.wait_for_trigger(radar, processor, timeout=1.0) is None
+        assert trigger.drain_diagnostics()[0]["reason"] == "truncated_dump"
         radar.rearm_rolling_buffer.assert_called_once_with(12)
 
     def test_sound_trigger_prefers_ops_clock_sync_for_trigger_timestamp(self):
