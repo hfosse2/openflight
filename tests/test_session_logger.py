@@ -222,6 +222,8 @@ class TestLogShot:
             experimental_camera_horizontal_confidence=0.75,
             experimental_camera_horizontal_status="camera_assisted_high",
             experimental_camera_iwr_delta_deg=-17.3,
+            experimental_camera_iwr_crosscheck="camera_without_iwr_range",
+            experimental_fused_clubhead_speed_ratio=1.03,
             impact_timestamp=1234567890.25,
         )
         logger.log_shot(shot)
@@ -256,6 +258,8 @@ class TestLogShot:
         assert entry["experimental_camera_horizontal_confidence"] == 0.75
         assert entry["experimental_camera_horizontal_status"] == "camera_assisted_high"
         assert entry["experimental_camera_iwr_delta_deg"] == -17.3
+        assert entry["experimental_camera_iwr_crosscheck"] == "camera_without_iwr_range"
+        assert entry["experimental_fused_clubhead_speed_ratio"] == 1.03
         assert entry["impact_timestamp"] == 1234567890.25
 
     def test_shot_logs_experimental_club_status_without_candidate(self, tmp_path):

@@ -1468,6 +1468,8 @@ class TestShotToDict:
             experimental_camera_horizontal_confidence=0.75,
             experimental_camera_horizontal_status="camera_assisted_high",
             experimental_camera_iwr_delta_deg=-17.3,
+            experimental_camera_iwr_crosscheck="iwr_depth_fused",
+            experimental_fused_clubhead_speed_ratio=1.03,
         )
 
         result = shot_to_dict(shot)
@@ -1478,6 +1480,8 @@ class TestShotToDict:
         assert result["experimental_camera_horizontal_deg"] == 0.6
         assert result["experimental_camera_horizontal_status"] == "camera_assisted_high"
         assert result["experimental_camera_iwr_delta_deg"] == -17.3
+        assert result["experimental_camera_iwr_crosscheck"] == "iwr_depth_fused"
+        assert result["experimental_fused_clubhead_speed_ratio"] == 1.03
         assert "iwr6843_ball_range_evidence" not in result
 
     def test_live_fusion_selects_camera_and_preserves_iwr(self, monkeypatch, tmp_path):
@@ -1548,6 +1552,7 @@ class TestShotToDict:
         assert shot.launch_angle_horizontal == 0.6
         assert shot.launch_angle_horizontal_source == "camera_assisted_experimental"
         assert shot.experimental_camera_horizontal_status == "camera_assisted_high"
+        assert shot.experimental_camera_iwr_crosscheck == "iwr_depth_fused"
         assert shot.iwr6843_horizontal_deg == 17.9
         assert estimate_call["geometry"].horizontal_offset_deg == -0.45
         assert estimate_call["geometry"].camera_lateral_offset_m == 0.0762
@@ -1556,6 +1561,128 @@ class TestShotToDict:
         assert estimate_call["reference_ball"] is reference_ball
         assert estimate_call["vertical_deg"] == 32.0
         assert estimate_call["vertical_source"] == "radar"
+
+    def test_camera_iwr_crosscheck_branches(self):
+        assert (
+            server_module._camera_iwr_crosscheck(
+                camera_selected=True, depth_source="camera_size", iwr_horizontal_deg=None
+            )
+            == "camera_without_iwr_range"
+        )
+        assert (
+            server_module._camera_iwr_crosscheck(
+                camera_selected=True, depth_source="iwr_range", iwr_horizontal_deg=3.0
+            )
+            == "iwr_depth_fused"
+        )
+        assert (
+            server_module._camera_iwr_crosscheck(
+                camera_selected=False, depth_source=None, iwr_horizontal_deg=3.0
+            )
+            == "camera_silent_iwr_stands"
+        )
+        assert (
+            server_module._camera_iwr_crosscheck(
+                camera_selected=False, depth_source=None, iwr_horizontal_deg=None
+            )
+            is None
+        )
+
+    def test_live_fusion_flags_camera_without_iwr_range(self, monkeypatch, tmp_path):
+        from openflight.camera import ball_flight
+
+        def fake_estimate(*_args, **_kwargs):
+            return ball_flight.CameraBallEstimate(
+                status="accepted",
+                confidence_tier="high",
+                horizontal_deg=0.6,
+                support=20,
+                depth_source="camera_size",
+            )
+
+        np.savez(
+            tmp_path / "frames.npz",
+            frames=np.zeros((8, 4, 4), dtype=np.uint8),
+            host_timestamp_ns=np.arange(8, dtype=np.int64),
+            trigger_host_timestamp_ns=np.int64(3),
+        )
+        monkeypatch.setattr(ball_flight, "estimate_horizontal_launch", fake_estimate)
+        monkeypatch.setattr(
+            server_module,
+            "iwr6843_runtime",
+            SimpleNamespace(
+                calibration=SimpleNamespace(
+                    tee_range_m=1.524,
+                    radar_height_m=0.15875,
+                    tee_ball_height_m=0.04,
+                )
+            ),
+        )
+        monkeypatch.setattr(
+            server_module,
+            "camera_capture_config",
+            {
+                "shot_analysis_enabled": True,
+                "mount_height_m": 0.20955,
+                "width": 640,
+                "height": 400,
+            },
+        )
+        shot = Shot(ball_speed_mph=110.0, timestamp=datetime.now())
+
+        server_module._fuse_camera_ball_flight(
+            shot, SimpleNamespace(valid=True, path=tmp_path)
+        )
+
+        # Camera-size depth means the angle radar supplied no range evidence:
+        # the fusion must say so, not hide it behind a plausible number.
+        assert shot.experimental_camera_horizontal_status == "camera_only_experimental"
+        assert shot.experimental_camera_iwr_crosscheck == "camera_without_iwr_range"
+
+    def test_live_club_delivery_persists_clubhead_speed_ratio(self, monkeypatch, tmp_path):
+        from openflight.camera import club_delivery
+
+        def fake_estimate(*_args, **_kwargs):
+            return club_delivery.ChainedDelivery(
+                status="chained_high",
+                attack_angle_deg=-1.2,
+                club_path_deg=0.8,
+                speed_ratio_ops=1.03,
+            )
+
+        monkeypatch.setattr(club_delivery, "estimate_chained_delivery", fake_estimate)
+        monkeypatch.setattr(
+            server_module,
+            "iwr6843_runtime",
+            SimpleNamespace(
+                calibration=SimpleNamespace(
+                    tee_range_m=1.524,
+                    radar_height_m=0.15875,
+                    tee_ball_height_m=0.04,
+                )
+            ),
+        )
+        monkeypatch.setattr(
+            server_module,
+            "camera_capture_config",
+            {"mount_height_m": 0.20955, "width": 640, "height": 400},
+        )
+        np.savez(
+            tmp_path / "frames.npz",
+            frames=np.zeros((8, 4, 4), dtype=np.uint8),
+            host_timestamp_ns=np.arange(8, dtype=np.int64),
+            trigger_host_timestamp_ns=np.int64(3),
+        )
+        shot = Shot(ball_speed_mph=110.0, timestamp=datetime.now(), club_speed_mph=90.0)
+
+        server_module._fuse_camera_club_delivery(
+            shot, SimpleNamespace(valid=True, path=tmp_path)
+        )
+
+        # The estimator already gates on this ratio; persisting it makes the
+        # camera-vs-OPS cross-check auditable after the fact.
+        assert shot.experimental_fused_status == "chained_high"
+        assert shot.experimental_fused_clubhead_speed_ratio == 1.03
 
     def test_legacy_camera_fusion_remains_default(self, monkeypatch, tmp_path):
         from openflight.camera import ball_flight
