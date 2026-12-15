@@ -46,8 +46,8 @@ describe('PanelFooter', () => {
     expect(html).toContain('nav__badge">55<');
   });
 
-  it('puts units on Stats and Shots without a footer shot count', () => {
-    for (const view of ['stats', 'shots'] as const) {
+  it('puts units on Stats, Trends, and Shots without a footer shot count', () => {
+    for (const view of ['stats', 'trends', 'shots'] as const) {
       const html = render(view, 4);
 
       expect(html).toContain('mph / yds');
@@ -95,7 +95,7 @@ describe('PanelFooter', () => {
   });
 
   it('keeps the shutdown power control visible on every panel without battery telemetry', () => {
-    for (const view of ['live', 'stats', 'shots', 'camera', 'profiles', 'debug'] as const) {
+    for (const view of ['live', 'stats', 'trends', 'shots', 'camera', 'profiles', 'debug'] as const) {
       const html = render(view, 0, null);
 
       expect(html).toContain('panel-footer__power');
@@ -118,6 +118,6 @@ describe('PanelFooter', () => {
     expect(html).toContain('panel-footer__nav');
     expect(html).toContain('panel-footer__tabs');
     expect(html).toContain('aria-label="Panels"');
-    expect(html.match(/panel-header__divider/g)).toHaveLength(5);
+    expect(html.match(/panel-header__divider/g)).toHaveLength(6);
   });
 });

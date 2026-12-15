@@ -837,6 +837,95 @@
   opacity: 0.55;
 }
 
+/* Per-club trend sparklines (Phase 5): one bordered section per club, each
+   row = metric label + sparkline + last/avg readout. */
+.trends-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  background: var(--color-surface);
+}
+
+.trends-panel__club {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border: 1px solid var(--color-border);
+  padding: 14px 16px;
+}
+
+.trends-panel__club-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.trends-panel__club-name {
+  font-size: 0.9rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.trends-panel__club-count {
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.trends-panel__row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.trends-panel__metric {
+  flex: 0 0 96px;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+.trends-panel__readout {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  font-size: 0.85rem;
+}
+
+.trends-panel__readout strong {
+  font-size: 1rem;
+}
+
+.trends-panel__avg {
+  margin-left: 8px;
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+}
+
+.trend-chart {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  max-height: 56px;
+}
+
+.trend-chart__mean {
+  stroke: var(--color-border);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.trend-chart__line {
+  stroke: var(--color-accent);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.trend-chart__last {
+  fill: var(--color-accent);
+}
+
 /* --------------------------------------------------------- profiles panel -- */
 
 .profiles-panel__grid {
