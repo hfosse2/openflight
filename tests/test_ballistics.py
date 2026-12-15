@@ -13,11 +13,14 @@ from openflight.ballistics import (
     MPH_TO_MPS,
     SP_FIT_MAX,
     SPIN_DECAY_RATE,
+    TRACE_MAX_POINTS,
     LaunchConditions,
+    Trajectory,
     _cd,
     _cl,
     _derivatives,
     _poly,
+    compact_trace,
     resolve_launch,
     simulate,
 )
@@ -187,6 +190,55 @@ class TestSimulate:
     def test_total_distance_includes_rollout(self):
         traj = simulate(_driver())
         assert traj.total_yards > traj.carry_yards
+
+
+class TestCompactTrace:
+    def test_caps_points_and_keeps_endpoints(self):
+        traj = simulate(_driver())
+        # A driver flight samples well above the cap, so downsampling must bite.
+        assert len(traj.points) > TRACE_MAX_POINTS
+        trace = compact_trace(traj)
+
+        assert len(trace) == TRACE_MAX_POINTS
+        assert trace[0] == [0.0, 0.0]  # launch is the origin
+        last_point = traj.points[-1]
+        # Points already carry x/y in yards; the trace only rounds.
+        assert trace[-1] == [round(last_point.x, 1), round(last_point.y, 1)]
+        assert trace[-1][0] == pytest.approx(traj.carry_yards, abs=0.1)
+        # Downrange progress never reverses.
+        assert all(trace[i][0] <= trace[i + 1][0] for i in range(len(trace) - 1))
+
+    def test_rounds_to_one_decimal(self):
+        traj = simulate(_driver())
+        for x, y in compact_trace(traj):
+            assert round(x, 1) == x
+            assert round(y, 1) == y
+
+    def test_passthrough_when_under_the_cap(self):
+        traj = simulate(_driver())
+        trace = compact_trace(traj, max_points=len(traj.points))
+        assert len(trace) == len(traj.points)
+
+    def test_empty_trajectory_yields_empty_trace(self):
+        traj = Trajectory(
+            points=[],
+            carry_yards=0.0,
+            apex_yards=0.0,
+            lateral_yards=0.0,
+            flight_time_s=0.0,
+            landing_speed_mph=0.0,
+            landing_angle_deg=0.0,
+        )
+        assert compact_trace(traj) == []
+
+    def test_degenerate_max_points_keeps_only_launch(self):
+        traj = simulate(_driver())
+        assert compact_trace(traj, max_points=1) == [[0.0, 0.0]]
+
+    def test_fade_trace_ends_right_of_the_target_line(self):
+        traj = simulate(_driver(axis=10.0))
+        trace = compact_trace(traj)
+        assert trace[-1][1] > 3.0
 
 
 class TestAeroCoefficientSafeguards:

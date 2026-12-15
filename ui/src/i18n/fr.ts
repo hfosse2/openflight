@@ -225,6 +225,7 @@ export const fr: Messages = {
   'display.recentEmpty': 'Les coups récents apparaîtront ici',
   'display.thisSession': 'cette session',
   'display.ready': 'Prêt',
+  'display.shotTrace': 'Forme du coup',
   'display.ballSpeed': 'Vit. balle',
   'display.clubSpeed': 'Vit. club',
   'display.launch': 'Lancement',

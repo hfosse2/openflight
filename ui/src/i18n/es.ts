@@ -225,6 +225,7 @@ export const es: Messages = {
   'display.recentEmpty': 'Los golpes recientes aparecerán aquí',
   'display.thisSession': 'esta sesión',
   'display.ready': 'Listo',
+  'display.shotTrace': 'Forma del golpe',
   'display.ballSpeed': 'Vel. bola',
   'display.clubSpeed': 'Vel. palo',
   'display.launch': 'Salida',

@@ -75,6 +75,9 @@ export interface Shot {
   // Signed landing lateral offset from the physics simulator (yards, right
   // positive). Null when the simulator did not run (table carry).
   lateral_yards?: number | null;
+  // Top-down flight trace [[downrange_yd, lateral_yd], ...] from the
+  // simulator, downsampled to <= 40 points. Null with table carry.
+  trajectory_trace?: Array<[number, number]> | null;
   swing_speed_duration_ms?: number;
   swing_speed_reading_count?: number;
   swing_speed_trigger_mph?: number;

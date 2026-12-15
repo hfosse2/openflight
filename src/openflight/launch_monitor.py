@@ -215,6 +215,7 @@ class Shot:
         landing_angle_deg: Descent angle at ground contact (degrees), simulator shots only
         total_yards: Carry plus rollout estimate (yards), simulator shots only
         lateral_yards: Signed landing lateral offset (yards; right positive), simulator shots only
+        trajectory_trace: Top-down [[downrange_yd, lateral_yd], ...] flight trace, simulator shots only
         mode: Shot source — "streaming", "rolling-buffer", or "mock"
         readings_data: Serialized readings for session logging
         camera_replay: Public replay metadata for a matched high-speed capture
@@ -271,6 +272,10 @@ class Shot:
     # Signed landing lateral offset (yards; right positive), from the physics
     # simulator — the dispersion input. Populated only when the simulator ran.
     lateral_yards: Optional[float] = None
+    # Top-down flight trace [[downrange_yd, lateral_yd], ...] (yards, 0.1
+    # precision), downsampled to <= 40 points for the TV shot tracer.
+    # Populated only when the simulator ran.
+    trajectory_trace: Optional[list] = None
     mode: str = "rolling-buffer"
     profile_id: str = ""
     profile_name: str = ""
@@ -518,6 +523,7 @@ class Shot:
             "landing_angle_deg": self.landing_angle_deg,
             "total_yards": self.total_yards,
             "lateral_yards": self.lateral_yards,
+            "trajectory_trace": self.trajectory_trace,
         }
 
 
