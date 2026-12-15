@@ -111,6 +111,10 @@ export function DispersionPlot({ points, stats }: DispersionPlotProps) {
           className="dispersion-plot__ellipse"
           rx={1}
           ry={1}
+          /* The unit circle is scaled by ~60x under the semi-axis matrix,
+             which would scale the 1.5-unit stroke into a solid dome at
+             kiosk size; non-scaling-stroke keeps the outline on-screen. */
+          vectorEffect="non-scaling-stroke"
           transform={`matrix(${ellipseTransform})`}
         />
       ) : null}
