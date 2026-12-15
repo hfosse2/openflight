@@ -415,6 +415,26 @@ after the frame window freezes.
 Stop OpenFlight cleanly and look for stale `rpicam-*`, `ffplay`, or Python
 processes. Reboot rather than hot-unloading the camera kernel module.
 
+## Validating Camera Metrics
+
+Camera-assisted metrics are experimental and quality-gated.
+`scripts/analysis/validate_camera_metrics.py` pairs an OpenFlight session log
+with a TrackMan CSV export and reports how close the camera's horizontal
+launch, attack angle, and club path are to the reference, plus a tally of the
+quality-gate codes every declined shot carried:
+
+```bash
+uv run python scripts/analysis/validate_camera_metrics.py \
+  --session session_logs/session_YYYYMMDD_HHMMSS_range.jsonl \
+  --trackman session_logs/OpenFlight-Test.Normalized.csv
+```
+
+It exits 1 when any comparable metric exceeds its tolerance (defaults: ±2°
+horizontal, ±2° attack, ±3° path; override with `--horizontal-tol`,
+`--attack-tol`, `--path-tol`). `--json report.json` writes the machine-readable
+report for CI. Only ball-speed-confirmed pairs contribute to the deltas, so a
+misalignment can never poison the statistics.
+
 ## Current Limitations
 
 - The `320x200` crop has only been evaluated with 7-iron and 9-iron TrackMan shots.
