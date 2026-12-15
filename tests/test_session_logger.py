@@ -228,6 +228,7 @@ class TestLogShot:
             experimental_camera_spin_axis_direction="left",
             experimental_camera_spin_axis_curvature=-212.4,
             experimental_camera_spin_axis_confidence="experimental",
+            lateral_yards=8.4,
             impact_timestamp=1234567890.25,
         )
         logger.log_shot(shot)
@@ -268,6 +269,7 @@ class TestLogShot:
         assert entry["experimental_camera_spin_axis_direction"] == "left"
         assert entry["experimental_camera_spin_axis_curvature"] == -212.4
         assert entry["experimental_camera_spin_axis_confidence"] == "experimental"
+        assert entry["lateral_yards"] == 8.4
         assert entry["impact_timestamp"] == 1234567890.25
 
     def test_shot_logs_experimental_club_status_without_candidate(self, tmp_path):

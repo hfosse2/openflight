@@ -3853,6 +3853,7 @@ def _finalize_shot_detected(
             shot.landing_speed_mph = trajectory.landing_speed_mph
             shot.landing_angle_deg = trajectory.landing_angle_deg
             shot.total_yards = trajectory.total_yards
+            shot.lateral_yards = trajectory.lateral_yards
             logger.info(
                 "[SERVER] Ballistic carry: %.0f yds (spin: %.0f rpm, source: %s)",
                 shot.carry_spin_adjusted,
@@ -3883,6 +3884,7 @@ def _finalize_shot_detected(
             shot.landing_speed_mph = None
             shot.landing_angle_deg = None
             shot.total_yards = None
+            shot.lateral_yards = None
             reason = "ballistics disabled" if not ballistics_enabled else "no launch angle"
             logger.info(
                 "[SERVER] Table carry (%s): %.0f yds (spin: %.0f rpm%s)",
