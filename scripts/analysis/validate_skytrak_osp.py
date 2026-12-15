@@ -330,7 +330,7 @@ def format_report(result: Dict[str, object]) -> str:
     return "\n".join(lines)
 
 
-def _export_pairs(pairs: List[Pair], path: Path) -> None:
+def export_pairs(pairs: List[Pair], path: Path) -> None:
     """Dump the paired shots as JSON — the input for later calibration."""
     payload = []
     for pair in pairs:
@@ -461,7 +461,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
     if args.export_pairs is not None:
-        _export_pairs(pair_shots(of_shots, osp_shots, args.window_s), args.export_pairs)
+        export_pairs(pair_shots(of_shots, osp_shots, args.window_s), args.export_pairs)
 
     return 1 if result["verdict"] == "fail" else 0
 

@@ -63,6 +63,23 @@ Copy both to any machine with the repository checkout.
 
 ## Running the harness
 
+**One command, no arguments** (recommended): `run_verification.py` finds the
+newest session and the shot CSV on its own, runs the comparison, and writes
+the report and paired-shots export next to the session.
+
+```bash
+uv run python scripts/analysis/run_verification.py
+```
+
+It looks for the session in `$OPENFLIGHT_SESSIONS` (default
+`~/openflight_sessions`), newest `session_*.jsonl` first, and the CSV named
+`osp_shots.csv` next to that session, in `~/openflight_sessions`, or in the
+current directory. Exit code is 0 on pass / no-data, 1 on any violation, 2 if
+the inputs cannot be found.
+
+**Explicit paths** — the underlying harness, when you want to control every
+input:
+
 ```bash
 uv run python scripts/analysis/validate_skytrak_osp.py \
     --session session_logs/session_X.jsonl \
@@ -74,8 +91,7 @@ uv run python scripts/analysis/validate_skytrak_osp.py \
 Useful options: `--window-s` (pairing window, default 5 s), per-metric
 tolerances (`--ball-tol`, `--club-tol`, `--vla-tol`, `--hla-tol`,
 `--spin-tol`), `--club-map` (JSON club-code overrides), `--spin-axis-sign`
-(see below). Exit code is 0 when every comparable metric is within
-tolerance (or there is no comparable data), 1 on any violation.
+(see below).
 
 ## Reading the report
 
