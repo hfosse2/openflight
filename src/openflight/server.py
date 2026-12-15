@@ -2614,10 +2614,11 @@ def _forward_shot_to_simulators(shot: Shot) -> None:
         if not connector.is_connected():
             continue
         try:
-            # Sends are synchronous on this thread, in connector order. Local sims
-            # (the only target today) ack in microseconds; if a remote or laggy sim
-            # is ever added, move this behind a per-connector send queue so one slow
-            # sim can't stall delivery to the others (PR #115 review #2).
+            # connector.send_shot only hands the frame to the connector's own
+            # bounded send queue; the write happens on that connector's sender
+            # thread, so a stalled sim can't block this fan-out or the other
+            # connectors (PR #115 review #2). Async write failures surface via
+            # _sim_on_send_failed instead of the except below.
             connector.send_shot(resolved)
         except OSError as e:
             logger.warning("[sim] %s send failed: %s", connector.name, e)
@@ -2658,6 +2659,12 @@ def _forward_shot_to_simulators(shot: Shot) -> None:
                 measured,
                 estimated,
             )
+
+
+def _sim_on_send_failed(target: str, error: OSError) -> None:
+    """Report a queued send that failed on the connector's sender thread."""
+    logger.warning("[sim] %s send failed: %s", target, error)
+    socketio.emit("sim_send_failed", {"target": target, "reason": str(error)})
 
 
 def _sim_on_status(target: str, event) -> None:
@@ -5860,7 +5867,10 @@ def main():
         startup_status.start("simulators", "Connecting golf simulators")
     sim_cfgs = load_sim_config() if args.sim else []
     sim_connectors = build_connectors(
-        sim_cfgs, on_status=_sim_on_status, on_inbound=_sim_on_inbound
+        sim_cfgs,
+        on_status=_sim_on_status,
+        on_inbound=_sim_on_inbound,
+        on_send_failed=_sim_on_send_failed,
     )
     for connector in sim_connectors:
         connector.start()
