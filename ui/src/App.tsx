@@ -380,9 +380,6 @@ function AppContent() {
             profileName={activeProfileName}
             clubLabel={activeImplementLabel}
             onDeleteShot={(timestamp) => socketService.deleteShot(timestamp)}
-            onReplayShot={(shot) => {
-              if (shot.camera_replay) openReplay(shot.camera_replay);
-            }}
           />
         )}
         {currentView === 'camera' && (
