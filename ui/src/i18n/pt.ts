@@ -212,4 +212,9 @@ export const pt: Messages = {
   'display.clubPath': 'Path do taco',
 
   'sim.connectors': 'Conectores de simulador',
+
+  'error.title': 'O OpenFlight teve um problema',
+  'error.body': 'A interface falhou. Recarregar costuma resolver.',
+  'error.reloading': 'A interface falhou. A recarregar automaticamente…',
+  'error.reload': 'Recarregar agora',
 };

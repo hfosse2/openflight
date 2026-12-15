@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Shot } from '../types/shot';
+import type { ShotMessage, ShotUpdateMessage } from './handleShotMessage';
 
 const ballShot = {
   mode: 'rolling-buffer',
@@ -211,5 +212,48 @@ describe('handleShotMessage', () => {
     expect(state.shotProcessingPhase).toBeNull();
     expect(state.shotProcessingShotTimestamp).toBeNull();
     expect(state.shots).toEqual([ballShot]);
+  });
+});
+
+describe('handleShotMessage payload validation', () => {
+  afterEach(() => {
+    vi.resetModules();
+    vi.unstubAllGlobals();
+  });
+
+  const malformedPayloads: [string, unknown][] = [
+    ['undefined payload', undefined],
+    ['null payload', null],
+    ['empty payload', {}],
+    ['shot without a timestamp', { shot: {} }],
+    ['empty timestamp', { shot: { timestamp: '' } }],
+    ['non-string timestamp', { shot: { timestamp: 42 } }],
+  ];
+
+  it.each(malformedPayloads)('ignores a malformed shot message (%s)', async (_label, payload) => {
+    vi.stubGlobal('window', {} as Window & typeof globalThis);
+
+    const { handleShotMessage } = await import('./handleShotMessage');
+    const { useShotStore } = await import('../stores/useShotStore');
+    useShotStore.setState({ latestShot: null, shots: [], shotProcessingPhase: null });
+
+    // The socket server and the UI can run different versions; a malformed
+    // payload must be dropped here, not crash panels during render.
+    expect(() => handleShotMessage(payload as ShotMessage)).not.toThrow();
+    const state = useShotStore.getState();
+    expect(state.shots).toHaveLength(0);
+    expect(state.latestShot).toBeNull();
+    expect(state.shotProcessingPhase).toBeNull();
+  });
+
+  it('ignores a malformed shot update without touching the stored shot', async () => {
+    vi.stubGlobal('window', {} as Window & typeof globalThis);
+
+    const { handleShotUpdate } = await import('./handleShotMessage');
+    const { useShotStore } = await import('../stores/useShotStore');
+    useShotStore.setState({ latestShot: ballShot, shots: [ballShot], shotVersion: 1 });
+
+    expect(() => handleShotUpdate({} as ShotUpdateMessage)).not.toThrow();
+    expect(useShotStore.getState().shots).toEqual([ballShot]);
   });
 });

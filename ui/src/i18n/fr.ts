@@ -212,4 +212,9 @@ export const fr: Messages = {
   'display.clubPath': 'Trajectoire club',
 
   'sim.connectors': 'Connecteurs simulateur',
+
+  'error.title': 'OpenFlight a rencontré un problème',
+  'error.body': "L'interface a planté. Un rechargement règle généralement le problème.",
+  'error.reloading': "L'interface a planté. Rechargement automatique…",
+  'error.reload': 'Recharger',
 };

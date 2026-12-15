@@ -239,8 +239,16 @@ function AppContent() {
   );
 
   if (isDisplayRoute) {
+    // The passive TV view shows the active profile's shots, same scoping as
+    // the main panel — a second golfer's session must not leak onto the bay
+    // display just because it is a different route.
     return (
-      <DisplayMode connected={connected} captureSettings={captureSettings} latestShot={latestShot} shots={shots} />
+      <DisplayMode
+        connected={connected}
+        captureSettings={captureSettings}
+        latestShot={profileLatestShot}
+        shots={profileShots}
+      />
     );
   }
 
