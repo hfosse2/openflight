@@ -60,6 +60,42 @@ class TestSaveConfig:
         loaded = cfg.load_config(path)
         assert loaded == config
 
+    def test_no_temp_files_left_behind(self, tmp_path):
+        path = tmp_path / "cloud.json"
+        cfg.save_config(cfg.CloudConfig(device_token="t", device_id="i"), path)
+        assert [p.name for p in tmp_path.iterdir()] == ["cloud.json"]
+
+    def test_failed_write_leaves_previous_config_intact(self, tmp_path, monkeypatch):
+        """A crash mid-save must not corrupt or lose the existing token."""
+        path = tmp_path / "cloud.json"
+        original = cfg.CloudConfig(device_token="of_device_old", device_id="dev-1")
+        cfg.save_config(original, path)
+
+        def boom(*_args, **_kwargs):
+            raise RuntimeError("disk on fire")
+
+        monkeypatch.setattr(cfg.json, "dump", boom)
+        with pytest.raises(RuntimeError):
+            cfg.save_config(cfg.CloudConfig(device_token="new"), path)
+
+        assert cfg.load_config(path) == original
+        assert [p.name for p in tmp_path.iterdir()] == ["cloud.json"]
+
+
+class TestCorruptConfigTolerance:
+    def test_corrupt_json_sets_file_aside_and_returns_none(self, tmp_path):
+        path = tmp_path / "cloud.json"
+        path.write_text("{not json")
+        assert cfg.load_config(path) is None
+        assert not path.exists()
+        assert (tmp_path / "cloud.json.corrupt").exists()
+
+    def test_binary_garbage_is_tolerated(self, tmp_path):
+        path = tmp_path / "cloud.json"
+        path.write_bytes(b"\xff\xfe\x00partial")
+        assert cfg.load_config(path) is None
+        assert (tmp_path / "cloud.json.corrupt").exists()
+
 
 class TestIsLinked:
     def test_true_when_token_and_id_present(self):

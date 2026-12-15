@@ -11,10 +11,14 @@ L3 dump uploads alongside, for radar testing. Off by default.
 """
 
 import json
+import logging
 import os
+import tempfile
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Optional
+
+logger = logging.getLogger(__name__)
 
 # Current deployment. The production domain is undecided (openflight vs.
 # flightweb), so it lives in config and may move.
@@ -43,11 +47,25 @@ class CloudConfig:
 
 
 def load_config(path: Path = CONFIG_PATH) -> Optional[CloudConfig]:
-    """Load config from ``path``; return None if the file is absent."""
+    """Load config from ``path``; return None if the file is absent.
+
+    A corrupt file (partial write from an older non-atomic save, manual edit)
+    is tolerated: it is set aside as ``<name>.corrupt`` for post-mortem and
+    treated as absent, so the uploader degrades to a no-op instead of
+    crashing every timer tick.
+    """
     path = Path(path)
     if not path.exists():
         return None
-    data = json.loads(path.read_text())
+    try:
+        data = json.loads(path.read_text())
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError) as e:
+        logger.warning("cloud config at %s is unreadable (%s); setting aside", path, e)
+        try:
+            path.replace(path.with_name(path.name + ".corrupt"))
+        except OSError:
+            pass
+        return None
     return CloudConfig(
         endpoint=data.get("endpoint", DEFAULT_ENDPOINT),
         device_token=data.get("device_token", ""),
@@ -58,14 +76,26 @@ def load_config(path: Path = CONFIG_PATH) -> Optional[CloudConfig]:
 
 
 def save_config(config: CloudConfig, path: Path = CONFIG_PATH) -> None:
-    """Write config to ``path`` with mode 0600, creating parent dirs."""
+    """Write config to ``path`` atomically with mode 0600.
+
+    Write-then-rename: a crash mid-save leaves the previous config intact
+    (the device token survives), never a half-written file. The temp file is
+    created 0600 so the bearer token is never briefly world-readable.
+    """
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    # Create with restrictive permissions from the start so the bearer token is
-    # never briefly world-readable.
-    fd = os.open(str(path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        json.dump(asdict(config), handle, indent=2)
-        handle.write("\n")
-    # Re-assert mode in case the file already existed with looser permissions.
-    os.chmod(path, 0o600)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=path.name, suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(asdict(config), handle, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp_name, 0o600)
+        os.replace(tmp_name, str(path))
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
