@@ -1833,3 +1833,257 @@
     padding: 1.25rem 1rem 1rem;
   }
 }
+
+/* IWR range alert strip (App.tsx). Was styled only in App.css, which the
+   panel chrome refactor orphaned — so it rendered unstyled. Restored here. */
+.iwr-alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-lg);
+  padding: 0.75rem var(--space-lg);
+  border-bottom: 1px solid var(--color-danger);
+  background: var(--color-danger);
+  color: var(--color-accent-fg);
+  flex-shrink: 0;
+}
+
+.iwr-alert div {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+
+.iwr-alert strong {
+  white-space: nowrap;
+}
+
+.iwr-alert span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--color-accent-fg);
+}
+
+.iwr-alert button {
+  border: 1px solid var(--color-accent-fg);
+  border-radius: var(--radius);
+  padding: 0.4rem 0.7rem;
+  background: transparent;
+  color: var(--color-accent-fg);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@media (max-width: 720px) {
+  .iwr-alert {
+    align-items: flex-start;
+    padding-inline: var(--space-md);
+  }
+
+  .iwr-alert div {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+
+  .iwr-alert span {
+    white-space: normal;
+  }
+}
+
+/* Drill mode (Phase 5): kiosk-wide status strip above the panel views. */
+.drill-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-lg);
+  padding: 0.6rem var(--space-lg);
+  border-bottom: 1px solid var(--color-border);
+  background: var(--color-surface);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.drill-bar__label {
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-accent);
+}
+
+.drill-bar__club {
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+.drill-bar__window {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.drill-bar__dots {
+  display: flex;
+  gap: 5px;
+}
+
+.drill-bar__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid var(--color-border);
+}
+
+.drill-bar__dot--hit {
+  background: var(--color-success);
+  border-color: var(--color-success);
+}
+
+.drill-bar__dot--miss {
+  background: var(--color-danger);
+  border-color: var(--color-danger);
+}
+
+.drill-bar__progress,
+.drill-bar__summary {
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.drill-bar__summary {
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.drill-bar .panel-action {
+  margin-left: auto;
+}
+
+/* Drill setup sheet (mirrors picker-overlay chrome). */
+.drill-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: var(--color-bg);
+  display: flex;
+  flex-direction: column;
+}
+
+.drill-overlay__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 26px 12px;
+  border-bottom: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+
+.drill-overlay__title {
+  font-weight: 700;
+  font-size: 0.8125rem;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--color-text);
+}
+
+.drill-overlay__close {
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 1.0625rem;
+  cursor: pointer;
+}
+
+.drill-overlay__body {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 20px 26px;
+}
+
+.drill-overlay__section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.drill-overlay__label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.drill-overlay__clubs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.drill-overlay__club {
+  min-width: 92px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+
+.drill-overlay__club--selected {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-fg);
+  font-weight: 700;
+}
+
+.drill-overlay__steppers {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.drill-overlay__stepper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.drill-overlay__value {
+  min-width: 3.5ch;
+  text-align: center;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.drill-overlay__dash {
+  color: var(--color-text-muted);
+}
+
+.drill-overlay__unit {
+  color: var(--color-text-muted);
+  font-size: 0.875rem;
+}
+
+.drill-overlay__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 26px;
+  border-top: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
