@@ -57,7 +57,14 @@ class SocketService {
 
     this.socket.on('disconnect', () => {
       console.log('Disconnected from server');
-      useSystemStore.getState().setConnected(false);
+      const systemStore = useSystemStore.getState();
+      systemStore.setConnected(false);
+      // An upload that was "running" when the link dropped can never report
+      // completion — the event is lost with the connection. Reset it so the
+      // upload button doesn't stay stuck on "Uploading..." forever.
+      if (systemStore.cloudUploadState === 'running') {
+        systemStore.setCloudUploadStatus('idle', '');
+      }
       useShotStore.getState().finishShotProcessing();
     });
 
@@ -115,7 +122,11 @@ class SocketService {
     this.socket.on('session_state', (data: SessionState & { mock_mode?: boolean; debug_mode?: boolean }) => {
       console.log('Session state received:', data);
       // Need to get latest state of setShots
-      useShotStore.getState().setShots(data.shots);
+      if (Array.isArray(data?.shots)) {
+        useShotStore.getState().setShots(data.shots);
+      } else {
+        console.warn('Ignoring session_state without a shots array');
+      }
 
       const systemStore = useSystemStore.getState();
       if (data.mock_mode !== undefined) {

@@ -210,6 +210,11 @@ export const en = {
   'display.clubPath': 'Club Path',
 
   'sim.connectors': 'Simulator connectors',
+
+  'error.title': 'OpenFlight hit a problem',
+  'error.body': 'The interface crashed. Reloading usually fixes it.',
+  'error.reloading': 'The interface crashed. Reloading automatically…',
+  'error.reload': 'Reload now',
 } as const;
 
 export type MessageKey = keyof typeof en;

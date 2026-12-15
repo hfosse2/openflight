@@ -212,4 +212,9 @@ export const es: Messages = {
   'display.clubPath': 'Path del palo',
 
   'sim.connectors': 'Conectores de simulador',
+
+  'error.title': 'OpenFlight ha tenido un problema',
+  'error.body': 'La interfaz falló. Recargar suele arreglarlo.',
+  'error.reloading': 'La interfaz falló. Recargando automáticamente…',
+  'error.reload': 'Recargar ahora',
 };
