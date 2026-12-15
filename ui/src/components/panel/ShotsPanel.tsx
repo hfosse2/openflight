@@ -3,6 +3,7 @@ import { useShallow } from 'zustand/react/shallow';
 import type { Shot } from '../../types/shot';
 import { filterShotsByProfile, getSwingSpeedMph, isSwingSpeedShot } from '../../types/shot';
 import { useDragScroll } from '../../hooks/useDragScroll';
+import { useCameraReplayController } from '../../hooks/useCameraReplayController';
 import { useUnitPreference } from '../../state/useUnitPreference';
 import { useSystemStore } from '../../stores/useSystemStore';
 import { getEmptyValidationEntry, useValidationStore, type ValidationEntry } from '../../stores/useValidationStore';
@@ -12,6 +13,7 @@ import { formatDistance, formatSpeed } from '../../utils/units';
 import { buildValidationCsv, comparatorDifference, downloadCsv } from '../../utils/validationCsv';
 import { PanelHeader } from './PanelHeader';
 import { PanelAction } from './PanelAction';
+import { InlineReplayPlayer } from './InlineReplayPlayer';
 import { getHtmlLang } from '../../i18n';
 import { useI18n } from '../../i18n/useI18n';
 
@@ -21,7 +23,6 @@ interface ShotsPanelProps {
   profileName: string;
   clubLabel?: string;
   onDeleteShot: (timestamp: string) => void;
-  onReplayShot?: (shot: Shot) => void;
 }
 
 const COMPARATOR_DEVICES = ['Stack Radar', 'PRGR', 'TrackMan', 'Full Swing', 'Other'];
@@ -120,13 +121,16 @@ function ValidationEditor({
  * inline, so a row expands on tap to reveal them — the mockup's own "make the
  * shot rows tappable to open shot detail" follow-up.
  */
-export function ShotsPanel({ shots, profileId, profileName, clubLabel, onDeleteShot, onReplayShot }: ShotsPanelProps) {
+export function ShotsPanel({ shots, profileId, profileName, clubLabel, onDeleteShot }: ShotsPanelProps) {
   const { t } = useI18n();
   const { unitSystem } = useUnitPreference();
   const { entries, updateEntry, removeEntry } = useValidationStore();
   const [expanded, setExpanded] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const dragScroll = useDragScroll(listRef);
+  // Inline replay lives on its own controller instance so the row-level
+  // player and the Live panel's modal never fight over one active replay.
+  const inlineReplay = useCameraReplayController();
   const { cloudUploadState, cloudUploadMessage } = useSystemStore(
     useShallow((state) => ({
       cloudUploadState: state.cloudUploadState,
@@ -219,6 +223,11 @@ export function ShotsPanel({ shots, profileId, profileName, clubLabel, onDeleteS
           const entry = entries[shot.timestamp] ?? getEmptyValidationEntry();
           const isOpen = expanded === shot.timestamp;
           const [ball, club, launch, spin, carry] = rowValues(shot, unitSystem);
+          const replay = shot.camera_replay;
+          const activeInline =
+            replay && inlineReplay.activeReplay && inlineReplay.activeReplay.replay.id === replay.id
+              ? inlineReplay.activeReplay
+              : null;
 
           return (
             <div className="shots-panel__row-group" key={shot.timestamp}>
@@ -241,12 +250,19 @@ export function ShotsPanel({ shots, profileId, profileName, clubLabel, onDeleteS
                   <span className="shots-panel__num shots-panel__value shots-panel__value--accent">{carry}</span>
                 </button>
                 <div className="shots-panel__actions">
-                  {shot.camera_replay && onReplayShot ? (
+                  {replay ? (
                     <button
                       type="button"
                       className="shots-panel__replay"
                       aria-label={t('replay.shot', { n: shotNumber })}
-                      onClick={() => onReplayShot(shot)}
+                      aria-expanded={activeInline !== null}
+                      onClick={() => {
+                        if (activeInline) {
+                          inlineReplay.closeReplay();
+                        } else {
+                          inlineReplay.openReplay(replay);
+                        }
+                      }}
                     >
                       <span aria-hidden="true">▶</span>
                     </button>
@@ -261,6 +277,14 @@ export function ShotsPanel({ shots, profileId, profileName, clubLabel, onDeleteS
                   </button>
                 </div>
               </div>
+              {replay && activeInline ? (
+                <InlineReplayPlayer
+                  replay={replay}
+                  state={activeInline.state}
+                  onRetry={() => inlineReplay.openReplay(replay)}
+                  onPlaybackError={inlineReplay.reportPlaybackError}
+                />
+              ) : null}
               {isOpen ? <ValidationEditor shot={shot} entry={entry} onUpdate={updateEntry} /> : null}
             </div>
           );
