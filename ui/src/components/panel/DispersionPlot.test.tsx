@@ -44,6 +44,14 @@ describe('DispersionPlot', () => {
     expect(html).toContain('rx="1"');
   });
 
+  it('keeps the ellipse outline at screen scale under the semi-axis matrix', () => {
+    const html = render(points, stats());
+
+    // The matrix scales the unit circle by tens of pixels; a scaling
+    // stroke turns the 1.5-unit outline into a solid dome at kiosk size.
+    expect(html).toContain('vector-effect="non-scaling-stroke"');
+  });
+
   it('omits the ellipse when the stats lack one', () => {
     const html = render(
       [{ lateral: 2, carry: 250 }],
