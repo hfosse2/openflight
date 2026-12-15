@@ -78,6 +78,9 @@ export interface Shot {
   // Top-down flight trace [[downrange_yd, lateral_yd], ...] from the
   // simulator, downsampled to <= 40 points. Null with table carry.
   trajectory_trace?: Array<[number, number]> | null;
+  // Full 3D flight path [[x_yd, y_yd, z_yd], ...] from the same simulator
+  // run, downsampled to <= 80 points. Null with table carry.
+  trajectory_3d?: Array<[number, number, number]> | null;
   swing_speed_duration_ms?: number;
   swing_speed_reading_count?: number;
   swing_speed_trigger_mph?: number;

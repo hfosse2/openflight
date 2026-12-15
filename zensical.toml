@@ -90,6 +90,7 @@ nav = [
     "reference/cli.md",
     "reference/configuration.md",
     "reference/session-log.md",
+    "reference/api.md",
     "reference/constants.md",
     "reference/cloud-uploader-spec.md",
     "reference/datasheets.md",
