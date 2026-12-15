@@ -13,7 +13,7 @@
 #   2. Start with: sudo systemctl start alloy
 #   3. Or just run scripts/start-kiosk.sh (it starts Alloy automatically)
 
-set -e
+set -euo pipefail
 
 # Colors for output
 RED='\033[0;31m'
@@ -27,7 +27,7 @@ PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 echo -e "${GREEN}=== OpenFlight Alloy Setup ===${NC}"
 
 # Get the actual user (not root when running with sudo)
-OPENFLIGHT_USER=${SUDO_USER:-$USER}
+OPENFLIGHT_USER="${SUDO_USER:-${USER:-root}}"
 OPENFLIGHT_HOME=$(eval echo ~$OPENFLIGHT_USER)
 LOG_DIR="$OPENFLIGHT_HOME/openflight_sessions"
 
@@ -61,7 +61,7 @@ echo -e "\n${GREEN}[3/5] Creating Alloy configuration...${NC}"
 mkdir -p /etc/alloy
 
 # Generate config with the correct log directory path
-sed "s|/home/coleman/openflight_sessions|${LOG_DIR}|g" \
+sed "s|__OPENFLIGHT_SESSION_DIR__|${LOG_DIR}|g" \
     "$PROJECT_DIR/config/alloy.alloy" > /etc/alloy/config.alloy
 
 echo "Configuration written to /etc/alloy/config.alloy"

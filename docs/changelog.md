@@ -121,6 +121,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Electron Kiosk Shell](electron-kiosk-shell.md#browser-local-state-breaking-on-first-electron-launch).
 
 ### Fixed
+- **Deployment scripts can't hurt you.** `sync-to-pi.sh` was indented
+  wholesale (the kernel never saw the shebang) and ran `rsync --delete`
+  with no confirmation; it is rewritten with strict mode, a confirmation
+  prompt, and a generic example host. `start-kiosk.sh` gains `set -u`
+  and non-interactive `sudo -n`; setup scripts pin the uv installer
+  version; deployment templates carry neutral `__OPENFLIGHT_*__` tokens
+  with contract tests that fail on a personal path or an unre-written
+  token.
 - **The cloud uploader confines what it reads and sends.** URL path
   segments built from session manifests are validated before any
   network I/O, the capture-filename header is neutralized against

@@ -20,7 +20,7 @@
 // The path is set by setup_alloy.sh based on the actual user's home directory.
 // Default: ~/openflight_sessions/session_*.jsonl
 local.file_match "openflight_logs" {
-  path_targets = [{"__path__" = "/home/coleman/openflight_sessions/session_*.jsonl"}]
+  path_targets = [{"__path__" = "__OPENFLIGHT_SESSION_DIR__/session_*.jsonl"}]
   sync_period  = "10s"
 }
 
