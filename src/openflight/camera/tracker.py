@@ -177,6 +177,9 @@ class BallTracker:
         """
         Process a frame and return tracked balls.
 
+        A frame with no detection is still handed to ByteTrack (as empty
+        detections) so the lost-track buffer ages per frame.
+
         Args:
             frame: Captured frame to process
 
@@ -186,25 +189,37 @@ class BallTracker:
         # Detect balls using Hough circles
         detection = self.detector.detect(frame)
 
-        if detection is None:
-            return []
-
         return self._update_bytetrack(detection, frame)
 
-    def _update_bytetrack(self, detection: DetectedBall, frame: CapturedFrame) -> List[TrackedBall]:
-        """Update tracking using ByteTrack."""
+    def _update_bytetrack(
+        self, detection: Optional[DetectedBall], frame: CapturedFrame
+    ) -> List[TrackedBall]:
+        """Update tracking using ByteTrack.
+
+        ``detection=None`` forwards empty detections to ByteTrack: the
+        lost-track buffer counts update() calls, so skipping blank frames
+        would freeze track aging and let stale tracks resurface much later
+        than the buffer intends.
+        """
         # Convert detection to supervision format
         # ByteTrack expects bounding boxes as [x1, y1, x2, y2]
-        x1 = detection.x - detection.radius
-        y1 = detection.y - detection.radius
-        x2 = detection.x + detection.radius
-        y2 = detection.y + detection.radius
+        if detection is None:
+            detections = sv.Detections(
+                xyxy=np.empty((0, 4)),
+                confidence=np.empty((0,)),
+                class_id=np.empty((0,), dtype=int),
+            )
+        else:
+            x1 = detection.x - detection.radius
+            y1 = detection.y - detection.radius
+            x2 = detection.x + detection.radius
+            y2 = detection.y + detection.radius
 
-        detections = sv.Detections(
-            xyxy=np.array([[x1, y1, x2, y2]]),
-            confidence=np.array([detection.confidence]),
-            class_id=np.array([0]),  # Single class: golf ball
-        )
+            detections = sv.Detections(
+                xyxy=np.array([[x1, y1, x2, y2]]),
+                confidence=np.array([detection.confidence]),
+                class_id=np.array([0]),  # Single class: golf ball
+            )
 
         # Update tracker
         tracked = self._tracker.update(detections)
@@ -224,9 +239,11 @@ class BallTracker:
                 x=cx,
                 y=cy,
                 radius=radius,
-                confidence=tracked.confidence[i]
-                if tracked.confidence is not None
-                else detection.confidence,
+                confidence=(
+                    tracked.confidence[i]
+                    if tracked.confidence is not None
+                    else (detection.confidence if detection is not None else 0.0)
+                ),
                 frame_number=frame.frame_number,
                 timestamp=frame.timestamp,
             )
@@ -404,7 +421,6 @@ class HybridBallTracker(BallTracker):
         else:
             detection = self.detector.detect(frame)
 
-        if detection is None:
-            return []
-
+        # None reaches ByteTrack as empty detections so track aging keeps
+        # advancing on blank frames (see BallTracker.update).
         return self._update_bytetrack(detection, frame)

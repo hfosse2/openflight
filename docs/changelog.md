@@ -121,6 +121,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Electron Kiosk Shell](electron-kiosk-shell.md#browser-local-state-breaking-on-first-electron-launch).
 
 ### Fixed
+- **Stale ball tracks age out.** The camera tracker now feeds blank
+  frames to ByteTrack instead of returning early when the detector
+  finds nothing, so track aging advances every frame. A lost ball's
+  stale track can no longer resurface later and win the
+  primary-trajectory pick.
 - **The cloud data path survives a crash mid-write.** Config saves are
   write-then-rename (temp + fsync + replace), and a corrupt file is set
   aside and treated as absent instead of being fatal. A push lock keeps
