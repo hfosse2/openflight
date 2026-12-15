@@ -399,6 +399,7 @@ function AppContent() {
                 onReinitializeRadar={() => socketService.reinitializeRadar()}
                 triggerDiagnostics={triggerDiagnostics}
                 triggerStatus={triggerStatus}
+                shot={profileLatestShot}
               />
             </div>
           </div>
