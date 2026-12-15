@@ -121,6 +121,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Electron Kiosk Shell](electron-kiosk-shell.md#browser-local-state-breaking-on-first-electron-launch).
 
 ### Fixed
+- **The kiosk survives its own crashes.** A render crash now shows an
+  actionable fallback (message + Reload) and auto-reloads at most 3
+  times per session instead of leaving a blank screen. The passive TV
+  view receives profile-scoped shots (a second golfer's session no
+  longer leaks onto the bay display), a dropped socket resets a stuck
+  "Uploading..." state, and malformed shot payloads are dropped with a
+  warning instead of poisoning the store.
 - **Deployment scripts can't hurt you.** `sync-to-pi.sh` was indented
   wholesale (the kernel never saw the shebang) and ran `rsync --delete`
   with no confirmation; it is rewritten with strict mode, a confirmation
