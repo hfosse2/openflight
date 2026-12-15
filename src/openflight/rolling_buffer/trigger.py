@@ -655,10 +655,19 @@ class SoundTrigger(TriggerStrategy):
                 radar.rearm_rolling_buffer(self.pre_trigger_segments)
             except Exception:  # pylint: disable=broad-exception-caught
                 logger.warning("[TRIGGER] Re-arm after parse failure failed", exc_info=True)
-            logger.warning("[TRIGGER] Sound trigger parse failed (%d bytes received)", response_len)
+            # A dump the radar reader never saw close is a wire truncation,
+            # not corrupt data — report it as such instead of a bare
+            # parse_failed the field can't act on.
+            dump_complete = getattr(radar, "last_dump_complete", True)
+            reason = "parse_failed" if dump_complete else "truncated_dump"
+            logger.warning(
+                "[TRIGGER] Sound trigger parse failed (%d bytes received; dump %s)",
+                response_len,
+                "complete" if dump_complete else "TRUNCATED on the wire",
+            )
             self._append_diagnostic(
                 accepted=False,
-                reason="parse_failed",
+                reason=reason,
                 response_bytes=response_len,
             )
             return None
@@ -915,9 +924,11 @@ class HardwareTriggeredCapture(TriggerStrategy):
             logger.warning("[TRIGGER] Hardware capture retained while radar re-arm is pending")
 
         if capture is None or parse_error is not None:
+            # Same truncation-vs-garbage distinction as the sound-trigger path.
+            dump_complete = getattr(radar, "last_dump_complete", True)
             self._append_diagnostic(
                 accepted=False,
-                reason="parse_failed",
+                reason="parse_failed" if dump_complete else "truncated_dump",
                 response_bytes=response_bytes,
                 trigger_latency_ms=trigger_latency_ms,
             )

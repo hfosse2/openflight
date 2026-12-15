@@ -249,6 +249,10 @@ class OPS243Radar:
         # it. See rearm_rolling_buffer() and SoundTrigger._recover_pending_rearm.
         self._rolling_buffer_rearm_pending = False
         self.last_hardware_trigger_first_byte_timestamp: Optional[float] = None
+        # Whether the most recent dump read confirmed the Q array closed.
+        # False means the read ended on idle/timeout/cancel with a partial
+        # dump, so a later parse failure is a wire truncation, not garbage.
+        self.last_dump_complete: bool = False
         # Most recent OPS-clock -> host-epoch sync (see read_clock_sync).
         self.last_clock_sync: Optional[dict] = None
 
@@ -1479,17 +1483,20 @@ class OPS243Radar:
         self.serial.flush()
 
         response_lines = []
-        start_time = time.time()
+        # Monotonic clock: an NTP step must not truncate (or wedge) the dump
+        # read. Event timestamps stay wall-clock; only the loop pacing does not.
+        start_time = time.monotonic()
         last_data_time = start_time
         bytes_received = 0
+        self.last_dump_complete = False
 
         # Read data until timeout or complete response
-        while (time.time() - start_time) < timeout:
+        while (time.monotonic() - start_time) < timeout:
             if self.serial.in_waiting:
                 chunk = self.serial.read(self.serial.in_waiting)
                 response_lines.append(chunk.decode("ascii", errors="ignore"))
                 bytes_received += len(chunk)
-                last_data_time = time.time()
+                last_data_time = time.monotonic()
 
                 # Check if we have complete data (Q array ends the response)
                 full_response = "".join(response_lines)
@@ -1501,13 +1508,14 @@ class OPS243Radar:
                         remaining.rstrip().endswith("]")
                         and remaining.count("[") == remaining.count("]")
                     ):
+                        self.last_dump_complete = True
                         break
 
                 time.sleep(0.01)  # Short sleep to accumulate data
             else:
                 # No data available
                 # If we've received some data and haven't gotten more in 0.5s, consider done
-                if bytes_received > 100 and (time.time() - last_data_time) > 0.5:
+                if bytes_received > 100 and (time.monotonic() - last_data_time) > 0.5:
                     full_response = "".join(response_lines)
                     if '"Q"' in full_response:
                         break
@@ -1518,11 +1526,14 @@ class OPS243Radar:
         # Only log issues, not normal operation
         if not full_response:
             logger.warning(
-                "[OPS] S! trigger returned empty response after %.1fs", time.time() - start_time
+                "[OPS] S! trigger returned empty response after %.1fs",
+                time.monotonic() - start_time,
             )
         else:
             logger.info(
-                "[OPS] S! trigger: %d bytes in %.1fs", len(full_response), time.time() - start_time
+                "[OPS] S! trigger: %d bytes in %.1fs",
+                len(full_response),
+                time.monotonic() - start_time,
             )
             if len(full_response) < 1000:
                 # Short response usually means mode not configured correctly
@@ -1579,15 +1590,22 @@ class OPS243Radar:
             dump_grace = self.transfer_budget_s(floor=8.0)
 
         self.last_hardware_trigger_orphaned_dump = False
+        # A dump counts as complete only when the read confirms the Q array
+        # closed; idle/timeout/cancel exits leave it False (partial dump).
+        self.last_dump_complete = False
         if discard_pending_input:
             self.serial.reset_input_buffer()
 
         response_lines = []
         idle_bytes = bytearray()
         capture_markers = (b'{"sample_time"', b'{"trigger_time"')
-        start_time = time.time()
-        deadline = start_time + timeout
-        last_data_time = None
+        # Monotonic clock for all pacing: an NTP step during a multi-second
+        # dump must not truncate it (deadline jumps forward) or wedge the
+        # loop (jumps backward). first_byte_timestamp stays wall-clock —
+        # it is the shot's event timestamp, not a pacing input.
+        start_mono = time.monotonic()
+        deadline = start_mono + timeout
+        last_data_mono = None
         bytes_received = 0
         self.last_hardware_trigger_first_byte_timestamp = None
         recovery_required = bool(getattr(self, "_hardware_trigger_recovery_required", False))
@@ -1598,7 +1616,7 @@ class OPS243Radar:
                 "[OPS] Re-arm recovery: discarding trailing output until a fresh capture starts"
             )
 
-        while time.time() < deadline:
+        while time.monotonic() < deadline:
             waiting = self.serial.in_waiting
             if waiting:
                 chunk = self.serial.read(waiting)
@@ -1611,7 +1629,7 @@ class OPS243Radar:
                         if detect_orphaned_dump and (
                             orphan_last_data_time is not None or _ORPHANED_DUMP_MARKER in idle_bytes
                         ):
-                            orphan_last_data_time = time.time()
+                            orphan_last_data_time = time.monotonic()
                         # Preserve enough trailing bytes to recognize a marker split
                         # across reads, while discarding unsolicited CLI/clock noise.
                         max_marker = max(len(marker) for marker in capture_markers)
@@ -1631,8 +1649,8 @@ class OPS243Radar:
                 response_lines.append(chunk.decode("ascii", errors="ignore"))
                 bytes_received += len(chunk)
                 if first_byte_timestamp is not None:
-                    last_data_time = first_byte_timestamp
-                    self.last_hardware_trigger_first_byte_timestamp = last_data_time
+                    last_data_mono = time.monotonic()
+                    self.last_hardware_trigger_first_byte_timestamp = first_byte_timestamp
                     if on_first_byte is not None:
                         try:
                             on_first_byte()
@@ -1640,13 +1658,13 @@ class OPS243Radar:
                             logger.warning("[OPS] First-byte callback failed", exc_info=True)
                     # The trigger fired — the dump is now in flight. Extend
                     # the deadline so a late trigger gets its full dump.
-                    deadline = max(deadline, last_data_time + dump_grace)
+                    deadline = max(deadline, last_data_mono + dump_grace)
                     logger.debug(
                         "[OPS] Hardware trigger: first byte after %.1fs",
-                        last_data_time - start_time,
+                        last_data_mono - start_mono,
                     )
                 else:
-                    last_data_time = time.time()
+                    last_data_mono = time.monotonic()
 
                 # Check if we have complete I/Q data
                 full_response = "".join(response_lines)
@@ -1657,15 +1675,16 @@ class OPS243Radar:
                         remaining.rstrip().endswith("]")
                         and remaining.count("[") == remaining.count("]")
                     ):
+                        self.last_dump_complete = True
                         break
 
                 time.sleep(0.01)
             else:
-                if cancel_event is not None and cancel_event.is_set() and last_data_time is None:
+                if cancel_event is not None and cancel_event.is_set() and last_data_mono is None:
                     logger.info("[OPS] Hardware trigger wait cancelled before capture")
                     break
                 # Let the orphaned tail finish so the re-arm drain sees a quiet line.
-                if orphan_last_data_time and (time.time() - orphan_last_data_time) > 0.5:
+                if orphan_last_data_time and (time.monotonic() - orphan_last_data_time) > 0.5:
                     self.last_hardware_trigger_orphaned_dump = True
                     logger.warning(
                         "[OPS] Hardware trigger: received the tail of a dump whose start "
@@ -1673,7 +1692,7 @@ class OPS243Radar:
                     )
                     break
                 # If we've started receiving data, use shorter timeout
-                if last_data_time and (time.time() - last_data_time) > 0.5:
+                if last_data_mono and (time.monotonic() - last_data_mono) > 0.5:
                     full_response = "".join(response_lines)
                     if '"Q"' in full_response:
                         break
@@ -1687,9 +1706,10 @@ class OPS243Radar:
             logger.info("[OPS] Hardware trigger: no data received within %.0fs", timeout)
         else:
             logger.info(
-                "[OPS] Hardware trigger: %d bytes in %.1fs",
+                "[OPS] Hardware trigger: %d bytes in %.1fs (dump %s)",
                 len(full_response),
-                time.time() - start_time,
+                time.monotonic() - start_mono,
+                "complete" if self.last_dump_complete else "PARTIAL",
             )
 
         return full_response
