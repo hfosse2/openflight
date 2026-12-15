@@ -117,6 +117,26 @@ scripts/start-kiosk.sh --no-ballistics
 Uses the legacy carry-table estimator for every shot. The simulator is the
 default; shots without a vertical launch angle fall back to the table anyway.
 
+## What-if sandbox
+
+The same model is available as an exploration sandbox:
+`scripts/analysis/shot_whatif.py` takes a shot — from a session log or
+hand-typed launch conditions — and re-simulates it while varying one
+parameter at a time, so you can see how carry, apex, and lateral movement
+respond to spin, launch angle, ball speed, spin axis, or air density.
+
+```bash
+# What if this shot had more or less spin?
+uv run python scripts/analysis/shot_whatif.py \
+    --session session_logs/session_X.jsonl --shot 3 \
+    --sweep spin -500 500 250
+```
+
+Sweep values are *offsets* from the base shot, and each sweep varies a single
+parameter while the rest stay put, so the result reads as a clean "what if only
+this changed" answer. It runs the identical deterministic model, so its baseline
+matches the carry the kiosk shows for that shot.
+
 ## Related
 
 - [Rolling buffer & spin detection](rolling-buffer.md) — where spin comes from

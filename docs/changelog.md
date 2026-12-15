@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **What-if ballistics sandbox and session coach.** Two hardware-free analysis
+  tools in `scripts/analysis/`: `shot_whatif.py` re-simulates a shot (from a
+  session log or hand-typed launch conditions) while sweeping one parameter —
+  spin, launch angle, ball speed, spin axis, or air density — through the same
+  drag+Magnus model the kiosk uses; `session_coach.py` reads a session log and
+  reports data-backed patterns (carry trend, dispersion, directional bias,
+  smash/spin consistency, best shot, per-club breakdown), printing the numbers
+  behind every claim. See
+  [Ballistics & carry](how-it-works/ballistics.md#what-if-sandbox).
 - **SkyTrak / OpenSkyPlus field-verification harness.**
   `scripts/analysis/run_verification.py` is a zero-argument runner that finds
   the newest OpenFlight session and the OpenSkyPlus `ShotLogFile` CSV, pairs
