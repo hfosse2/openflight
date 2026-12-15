@@ -183,10 +183,12 @@ export function StatsPanel({ shots, activeClub, profileId, profileName, headerAc
     </div>
   );
 
+  const showDispersion = selectedClub !== null && !isSwingSpeedSession;
+
   return (
     <div className="panel">
       <PanelHeader title={t('nav.stats')} subtitle={profileName} actions={headerAction} />
-      <div className="panel__body stats-panel">
+      <div className={`panel__body stats-panel${showDispersion ? ' stats-panel--dispersion' : ''}`}>
         {profileShots.length > 0 ? clubFilters : null}
         {profileShots.length === 0 ? (
           <div className="panel__body--empty">
@@ -200,7 +202,7 @@ export function StatsPanel({ shots, activeClub, profileId, profileName, headerAc
             ))}
           </div>
         )}
-        {selectedClub !== null && !isSwingSpeedSession ? (
+        {showDispersion ? (
           <div className="stats-panel__dispersion">
             <div className="stats-panel__dispersion-header">
               <span className="stats-panel__dispersion-title">{t('stats.dispersion')}</span>

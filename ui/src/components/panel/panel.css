@@ -674,6 +674,9 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
+  /* On very short panels the cards + dispersion block cannot both keep
+     their natural height; scroll instead of letting them overlap. */
+  overflow-y: auto;
   background: var(--color-surface);
 }
 
@@ -711,8 +714,10 @@
 
 .stats-panel__grid {
   display: grid;
-  flex: 1;
-  min-height: 0;
+  /* Grow to fill leftover space but never shrink below the cards'
+     natural height: a shrunken grid made the card values overflow onto
+     the dispersion block below at kiosk viewports. */
+  flex: 1 0 auto;
   grid-template-columns: repeat(3, 1fr);
   grid-template-rows: 1fr 1fr;
   background: var(--color-border);
@@ -745,6 +750,17 @@
   gap: 10px;
   padding: 14px 26px 18px;
   border-top: 1px solid var(--color-border);
+}
+
+/* With the dispersion block present the grid and the ellipse have to
+   share a short panel: compact the metric cards so both keep their
+   natural height at every kiosk viewport. */
+.stats-panel--dispersion .stats-panel__grid .metric-card {
+  padding: 10px 22px;
+}
+
+.stats-panel--dispersion .stats-panel__grid .metric-card__value {
+  font-size: clamp(1.7rem, 6.5vh, 2.6rem);
 }
 
 .stats-panel__dispersion-header {
@@ -794,6 +810,13 @@
   width: 100%;
   max-width: 320px;
   height: auto;
+}
+
+/* Keep the ellipse inside the panel on short kiosk viewports: the block
+   competes with the metric grid for height, and an aspect-ratio-only
+   plot pushed the readout below the fold. */
+.stats-panel--dispersion .dispersion-plot {
+  max-height: 22vh;
 }
 
 .dispersion-plot__target {
