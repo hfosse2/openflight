@@ -29,6 +29,7 @@ import {
   PickerOverlay,
   ShotsPanel,
   StatsPanel,
+  TrendsPanel,
   clubSections,
   trainingImplementSections,
   type PanelView,
@@ -360,6 +361,9 @@ function AppContent() {
             profileName={activeProfileName}
             headerAction={clearSessionAction}
           />
+        )}
+        {currentView === 'trends' && (
+          <TrendsPanel shots={shots} profileId={activeProfileId} profileName={activeProfileName} />
         )}
         {currentView === 'shots' && (
           <ShotsPanel

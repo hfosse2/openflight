@@ -10,6 +10,7 @@ export { ProfileNameDialog } from './ProfileNameDialog';
 export { ClearSessionDialog } from './ClearSessionDialog';
 export { SimulateBubble } from './SimulateBubble';
 export { StatsPanel } from './StatsPanel';
+export { TrendsPanel } from './TrendsPanel';
 export { ShotsPanel } from './ShotsPanel';
 export { CameraPanel } from './CameraPanel';
 export { PANEL_VIEWS, type PanelView } from './views';
