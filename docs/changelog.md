@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Graceful shutdown: drain, flush, watchdog backstop.** Shutdown now
+  waits (bounded) for the shot finalizer to quiesce, so every detected
+  shot is logged before the session file closes; logging handlers are
+  flushed explicitly, and cleanup runs under a watchdog that forces
+  exit with a distinct code if any step wedges. The kiosk always comes
+  back up, and no shot is lost to a blind `os._exit`.
 - **The shot card shows the full ballistic picture.** Apex, landing
   speed, landing angle, and total (carry + rollout) now appear on the
   kiosk shot card and in the session log whenever the simulator ran.
