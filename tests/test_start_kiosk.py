@@ -252,6 +252,17 @@ def test_missing_optional_alloy_service_does_not_abort_startup():
     assert result.stdout == "continued"
 
 
+def test_start_alloy_never_blocks_on_a_sudo_password_prompt():
+    """Kiosk startup is non-interactive: every sudo in start_alloy must be -n."""
+    script = _script()
+    start = script.index("start_alloy() {")
+    end = script.index("\n}\n", start)
+    function = re.sub(r"#.*", "", script[start:end])  # ignore comments
+
+    offenders = re.findall(r"sudo(?! -n\b)", function)
+    assert not offenders, "start_alloy grew a password-prompting sudo call"
+
+
 def test_start_kiosk_script_has_valid_shell_syntax():
     for relative in (
         "scripts/start-kiosk.sh",

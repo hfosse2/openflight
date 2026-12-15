@@ -21,10 +21,14 @@
 #
 # Safe to re-run at any time.
 
-set -e
+set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
+
+# The installing user, resolved defensively: $USER is unset under some
+# sudo/cron/su environments and this script now runs with set -u.
+RUN_USER="${USER:-$(id -un)}"
 
 # Colors for output
 RED='\033[0;31m'
@@ -166,9 +170,29 @@ if ! command -v npm &> /dev/null; then
 fi
 
 # Install uv if not present (for faster pip installs)
+# The astral installer is a moving target; pin it to the uv version this
+# project is tested with. If astral ships an installer targeting a different
+# uv, fail loudly instead of silently changing what lands on the Pi.
+# Override with UV_PINNED_VERSION=x.y.z once you have vetted a newer uv.
+UV_PINNED_VERSION="${UV_PINNED_VERSION:-0.13.15}"
 if ! command -v uv &> /dev/null; then
-    log "Installing uv (fast Python package manager)..."
-    curl -LsSf https://astral.sh/uv/install.sh | sh
+    log "Installing uv $UV_PINNED_VERSION (fast Python package manager)..."
+    uv_installer="$(mktemp)"
+    curl -LsSf https://astral.sh/uv/install.sh -o "$uv_installer"
+    installer_version="$(grep -m1 '^APP_VERSION=' "$uv_installer" | cut -d'"' -f2 || true)"
+    if [ -z "$installer_version" ]; then
+        rm -f "$uv_installer"
+        error "Could not determine the version of the downloaded uv installer."
+        exit 1
+    fi
+    if [ "$installer_version" != "$UV_PINNED_VERSION" ]; then
+        rm -f "$uv_installer"
+        error "uv installer targets $installer_version, but OpenFlight pins $UV_PINNED_VERSION."
+        error "Re-run with UV_PINNED_VERSION=$installer_version after vetting, or update the pin in scripts/setup/setup.sh."
+        exit 1
+    fi
+    sh "$uv_installer"
+    rm -f "$uv_installer"
     # Source the new path
     export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
 fi
@@ -346,9 +370,9 @@ if [ "$PLATFORM" == "pi" ] && [ "$DEPS_ONLY" == "false" ] && [ "$INTERACTIVE" ==
     # --- Auto-start service ---
     echo ""
     if confirm "Start OpenFlight automatically on boot?" "N"; then
-        log "Installing systemd service for user '$USER'..."
-        sed -e "s|^User=.*|User=$USER|" \
-            -e "s|/home/coleman/openflight|$PROJECT_DIR|g" \
+        log "Installing systemd service for user '$RUN_USER'..."
+        sed -e "s|__OPENFLIGHT_USER__|$RUN_USER|g" \
+            -e "s|__OPENFLIGHT_PROJECT_DIR__|$PROJECT_DIR|g" \
             "$SCRIPT_DIR/openflight.service" | sudo tee /etc/systemd/system/openflight.service > /dev/null
         sudo systemctl daemon-reload
         sudo systemctl enable openflight
@@ -374,8 +398,8 @@ if [ "$PLATFORM" == "pi" ] && [ "$DEPS_ONLY" == "false" ] && [ "$INTERACTIVE" ==
     if confirm "Enable cloud sync for this Pi?" "N"; then
         log "Installing the cloud uploader timer (runs every ~10 min)..."
         for unit in openflight-cloud.service openflight-cloud.timer; do
-            sed -e "s|^User=.*|User=$USER|" \
-                -e "s|/home/coleman/openflight|$PROJECT_DIR|g" \
+            sed -e "s|__OPENFLIGHT_USER__|$RUN_USER|g" \
+                -e "s|__OPENFLIGHT_PROJECT_DIR__|$PROJECT_DIR|g" \
                 "$SCRIPT_DIR/$unit" | sudo tee "/etc/systemd/system/$unit" > /dev/null
         done
         sudo systemctl daemon-reload

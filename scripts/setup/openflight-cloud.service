@@ -5,8 +5,10 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-User=coleman
-WorkingDirectory=/home/coleman/openflight
+# Template: setup.sh rewrites __OPENFLIGHT_USER__ / __OPENFLIGHT_PROJECT_DIR__
+# at install time. Manual installs: replace both tokens with your paths.
+User=__OPENFLIGHT_USER__
+WorkingDirectory=__OPENFLIGHT_PROJECT_DIR__
 # Uses the venv's console script; falls back to module form if not on PATH.
-ExecStart=/home/coleman/openflight/.venv/bin/openflight-cloud push
+ExecStart=__OPENFLIGHT_PROJECT_DIR__/.venv/bin/openflight-cloud push
 # Opt-in: this no-ops until the user runs `openflight-cloud link`.

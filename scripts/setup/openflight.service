@@ -11,10 +11,12 @@ StartLimitBurst=5
 
 [Service]
 Type=simple
-User=coleman
-WorkingDirectory=/home/coleman/openflight
+# Template: setup.sh rewrites __OPENFLIGHT_USER__ / __OPENFLIGHT_PROJECT_DIR__
+# at install time. Manual installs: replace both tokens with your paths.
+User=__OPENFLIGHT_USER__
+WorkingDirectory=__OPENFLIGHT_PROJECT_DIR__
 Environment=DISPLAY=:0
-ExecStart=/home/coleman/openflight/scripts/start-kiosk.sh
+ExecStart=__OPENFLIGHT_PROJECT_DIR__/scripts/start-kiosk.sh
 Restart=on-failure
 RestartSec=5
 # Exit 3 means another OpenFlight instance already owns the kiosk (see
