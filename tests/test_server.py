@@ -5487,6 +5487,9 @@ class TestBallisticCarryPrecedence:
         assert shot.trajectory_trace is not None
         assert 0 < len(shot.trajectory_trace) <= 40
         assert shot.trajectory_trace[0] == [0.0, 0.0]
+        assert shot.trajectory_3d is not None
+        assert 0 < len(shot.trajectory_3d) <= 80
+        assert shot.trajectory_3d[0] == [0.0, 0.0, 0.0]
         assert shot.apex_yards > 0
         assert shot.total_yards >= shot.carry_spin_adjusted
 
@@ -5500,6 +5503,7 @@ class TestBallisticCarryPrecedence:
         shot.total_yards = 200.0
         shot.lateral_yards = 5.0
         shot.trajectory_trace = [[1.0, 2.0]]
+        shot.trajectory_3d = [[1.0, 2.0, 3.0]]
 
         server_module._finalize_shot_detected(shot, emit_event="shot")
 
@@ -5509,6 +5513,7 @@ class TestBallisticCarryPrecedence:
         assert shot.total_yards is None
         assert shot.lateral_yards is None
         assert shot.trajectory_trace is None
+        assert shot.trajectory_3d is None
         assert shot.carry_spin_adjusted is not None
 
     def test_shot_card_fields_reach_the_payload(self, monkeypatch):
@@ -5524,8 +5529,10 @@ class TestBallisticCarryPrecedence:
         assert payload["total_yards"] == shot.total_yards
         assert payload["lateral_yards"] == shot.lateral_yards
         assert payload["trajectory_trace"] == shot.trajectory_trace
+        assert payload["trajectory_3d"] == shot.trajectory_3d
         assert payload["apex_yards"] is not None
         assert payload["trajectory_trace"] is not None
+        assert payload["trajectory_3d"] is not None
 
     def test_shot_card_fields_absent_without_simulator(self):
         """Fresh shots default the card fields to None but keep the keys."""
@@ -5537,6 +5544,7 @@ class TestBallisticCarryPrecedence:
         assert payload["landing_angle_deg"] is None
         assert payload["total_yards"] is None
         assert payload["trajectory_trace"] is None
+        assert payload["trajectory_3d"] is None
 
 
 class TestSessionRowMutationGoesThroughMonitor:

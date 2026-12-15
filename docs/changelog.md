@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **3D ball flight.** The Live header opens a Three.js view of the
+  shot's full 3D flight path — ground grid, target line, flight arc,
+  and a looping ball marker with orbit controls. The path is persisted
+  (`trajectory_3d`) from the same simulator run as the 2D trace, so the
+  two can never disagree. The 558 kB Three.js scene loads lazily and
+  the main bundle grows ~5 kB.
 - **Read-only data API reference.** A new reference page documents
   the SSE shot stream, the camera and status endpoints, and their
   payloads, so integrations have a stable contract to build against.

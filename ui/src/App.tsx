@@ -16,6 +16,7 @@ import { ShotProcessingArea } from './components/ShotProcessingArea';
 import { ShutdownDialog, type ShutdownState } from './components/ShutdownDialog';
 import { CameraReplayDialog } from './components/CameraReplayDialog';
 import { DrillStatusBar } from './components/DrillStatusBar';
+import { Flight3DOverlay } from './components/Flight3DOverlay';
 import {
   CameraPanel,
   DrillSetupOverlay,
@@ -116,6 +117,7 @@ function AppContent() {
   // so this never appears in the passive TV view.
   const [pickerOpen, setPickerOpen] = useState(true);
   const [drillSetupOpen, setDrillSetupOpen] = useState(false);
+  const [flight3dOpen, setFlight3dOpen] = useState(false);
   const [profileDialog, setProfileDialog] = useState<{ mode: 'add' | 'rename'; target: Profile | null } | null>(null);
   const [profileDialogName, setProfileDialogName] = useState('');
   const [clearSessionOpen, setClearSessionOpen] = useState(false);
@@ -262,12 +264,18 @@ function AppContent() {
     </PanelAction>
   );
   const latestReplay = profileLatestShot?.camera_replay;
+  const latestFlight3d = profileLatestShot?.trajectory_3d;
 
   const liveHeaderActions = (
     <>
       {latestReplay ? (
         <PanelAction variant="secondary" onClick={() => openReplay(latestReplay)}>
           {t('replay.open')}
+        </PanelAction>
+      ) : null}
+      {latestFlight3d && latestFlight3d.length > 0 ? (
+        <PanelAction variant="secondary" onClick={() => setFlight3dOpen(true)}>
+          {t('app.flight3d')}
         </PanelAction>
       ) : null}
       {changeClubAction}
@@ -466,6 +474,13 @@ function AppContent() {
       ) : null}
 
       {drillSetupOpen ? <DrillSetupOverlay onClose={() => setDrillSetupOpen(false)} /> : null}
+
+      {flight3dOpen ? (
+        <Flight3DOverlay
+          trace={profileLatestShot?.trajectory_3d}
+          onClose={() => setFlight3dOpen(false)}
+        />
+      ) : null}
 
       <PanelFooter
         currentView={currentView}

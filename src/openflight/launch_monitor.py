@@ -216,6 +216,7 @@ class Shot:
         total_yards: Carry plus rollout estimate (yards), simulator shots only
         lateral_yards: Signed landing lateral offset (yards; right positive), simulator shots only
         trajectory_trace: Top-down [[downrange_yd, lateral_yd], ...] flight trace, simulator shots only
+        trajectory_3d: Full 3D [[x_yd, y_yd, z_yd], ...] flight path, simulator shots only
         mode: Shot source — "streaming", "rolling-buffer", or "mock"
         readings_data: Serialized readings for session logging
         camera_replay: Public replay metadata for a matched high-speed capture
@@ -276,6 +277,10 @@ class Shot:
     # precision), downsampled to <= 40 points for the TV shot tracer.
     # Populated only when the simulator ran.
     trajectory_trace: Optional[list] = None
+    # Full 3D flight path [[x_yd, y_yd, z_yd], ...] (yards, 0.1 precision),
+    # downsampled to <= 80 points for the Phase 5 3D view. Same simulate()
+    # run as trajectory_trace. Populated only when the simulator ran.
+    trajectory_3d: Optional[list] = None
     mode: str = "rolling-buffer"
     profile_id: str = ""
     profile_name: str = ""
@@ -524,6 +529,7 @@ class Shot:
             "total_yards": self.total_yards,
             "lateral_yards": self.lateral_yards,
             "trajectory_trace": self.trajectory_trace,
+            "trajectory_3d": self.trajectory_3d,
         }
 
 
