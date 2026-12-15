@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Drill mode.** The Live header starts a drill: pick a club, a shot
+  count, and a carry window, and every swing is scored live
+  (hit/miss dots, progress). Swings outside the club's window are
+  ignored rather than missed, and completing the drill records a
+  `drill_complete` summary in the session log.
 - **Shot-shape trace on the TV display.** The display shot card draws
   the simulated flight path top-down (downrange vs lateral), so a fade
   or draw is visible the moment the shot lands. The trace is persisted

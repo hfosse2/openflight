@@ -488,6 +488,36 @@ class SessionLogger:
             return
         self._write_entry("power_status", status)
 
+    def log_drill_complete(
+        self,
+        *,
+        club: str,
+        target_shots: int,
+        carry_min_yd: float,
+        carry_max_yd: float,
+        hits: int,
+        results: List[Dict[str, Any]],
+    ):
+        """Log a completed kiosk drill summary (Phase 5 drill mode).
+
+        The drill itself lives on the kiosk; this entry is its only durable
+        record. Shot-analysis readers filter on entry type, so the additive
+        ``drill_complete`` entry is invisible to them (no format bump needed).
+        """
+        if not self.enabled:
+            return
+        self._write_entry(
+            "drill_complete",
+            {
+                "club": club,
+                "target_shots": target_shots,
+                "carry_min_yd": carry_min_yd,
+                "carry_max_yd": carry_max_yd,
+                "hits": hits,
+                "results": results,
+            },
+        )
+
     def log_trigger_event(
         self,
         trigger_type: str,

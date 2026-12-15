@@ -15,8 +15,10 @@ import { SimShotBadges } from './components/SimShotBadges';
 import { ShotProcessingArea } from './components/ShotProcessingArea';
 import { ShutdownDialog, type ShutdownState } from './components/ShutdownDialog';
 import { CameraReplayDialog } from './components/CameraReplayDialog';
+import { DrillStatusBar } from './components/DrillStatusBar';
 import {
   CameraPanel,
+  DrillSetupOverlay,
   LivePanel,
   ProfileNameDialog,
   ProfilesPanel,
@@ -113,6 +115,7 @@ function AppContent() {
   // shot; dismissing keeps the default. The /display route returns early below,
   // so this never appears in the passive TV view.
   const [pickerOpen, setPickerOpen] = useState(true);
+  const [drillSetupOpen, setDrillSetupOpen] = useState(false);
   const [profileDialog, setProfileDialog] = useState<{ mode: 'add' | 'rename'; target: Profile | null } | null>(null);
   const [profileDialogName, setProfileDialogName] = useState('');
   const [clearSessionOpen, setClearSessionOpen] = useState(false);
@@ -268,6 +271,9 @@ function AppContent() {
         </PanelAction>
       ) : null}
       {changeClubAction}
+      <PanelAction variant="secondary" onClick={() => setDrillSetupOpen(true)}>
+        {t('app.drill')}
+      </PanelAction>
     </>
   );
 
@@ -300,6 +306,8 @@ function AppContent() {
           </button>
         </div>
       )}
+
+      <DrillStatusBar />
 
       {showShutdown ? (
         <ShutdownDialog
@@ -459,6 +467,8 @@ function AppContent() {
           wide={isSwingSpeedMode}
         />
       ) : null}
+
+      {drillSetupOpen ? <DrillSetupOverlay onClose={() => setDrillSetupOpen(false)} /> : null}
 
       <PanelFooter
         currentView={currentView}
