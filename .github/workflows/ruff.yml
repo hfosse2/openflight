@@ -1,0 +1,33 @@
+name: Ruff
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  ruff:
+    name: Lint + format (src/openflight)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install ruff
+        # Pinned to the version uv.lock resolves (and that `uv run ruff`
+        # uses locally), so CI's format check agrees with the committed
+        # formatting. Keep this in sync with uv.lock and the ruff rev in
+        # .pre-commit-config.yaml. A plain pip install keeps the job free of
+        # the project's runtime/system dependencies (e.g. lgpio needs
+        # liblgpio-dev), so a lint-only job stays fast and hermetic.
+        run: |
+          python -m pip install --upgrade pip
+          pip install ruff==0.17.7
+      - name: Ruff lint
+        # Scope matches AGENTS.md: `ruff check src/openflight/`.
+        run: ruff check src/openflight/
+      - name: Ruff format
+        run: ruff format --check src/openflight/
