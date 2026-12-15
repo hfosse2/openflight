@@ -287,6 +287,10 @@ class Shot:
     experimental_fused_status: Optional[str] = None
     experimental_fused_attack_angle_confidence: Optional[str] = None
     experimental_fused_club_path_confidence: Optional[str] = None
+    # Camera clubhead speed divided by the OPS radar club speed. The delivery
+    # estimator already gates on this ratio; persisting it makes the
+    # cross-check auditable after the fact.
+    experimental_fused_clubhead_speed_ratio: Optional[float] = None
     experimental_camera_trace_deg: Optional[float] = None
     experimental_aoa_offset_source: Optional[str] = None
     # Independent horizontal ball-flight evidence. The camera-assisted value
@@ -298,6 +302,12 @@ class Shot:
     experimental_camera_horizontal_confidence: Optional[float] = None
     experimental_camera_horizontal_status: Optional[str] = None
     experimental_camera_iwr_delta_deg: Optional[float] = None
+    # Explainable sensor cross-check for the camera fusion:
+    # "iwr_depth_fused" (both sensors saw the ball), "camera_without_iwr_range"
+    # (camera tracked on camera-size depth because the angle radar provided no
+    # range evidence), "camera_silent_iwr_stands" (camera declined; the radar
+    # value stands), or None when there is nothing to cross-check.
+    experimental_camera_iwr_crosscheck: Optional[str] = None
     # Transient fitted IWR range trajectory consumed by live camera fusion.
     # Deliberately excluded from websocket/session serializers.
     iwr6843_club_range_evidence: object | None = field(
@@ -440,6 +450,9 @@ class Shot:
             "experimental_fused_club_path_confidence": (
                 self.experimental_fused_club_path_confidence
             ),
+            "experimental_fused_clubhead_speed_ratio": (
+                self.experimental_fused_clubhead_speed_ratio
+            ),
             "experimental_camera_trace_deg": self.experimental_camera_trace_deg,
             "experimental_aoa_offset_source": self.experimental_aoa_offset_source,
             "iwr6843_horizontal_deg": self.iwr6843_horizontal_deg,
@@ -450,6 +463,7 @@ class Shot:
             ),
             "experimental_camera_horizontal_status": self.experimental_camera_horizontal_status,
             "experimental_camera_iwr_delta_deg": self.experimental_camera_iwr_delta_deg,
+            "experimental_camera_iwr_crosscheck": self.experimental_camera_iwr_crosscheck,
             "camera_replay": dict(self.camera_replay) if self.camera_replay else None,
             "spin_axis_deg": self.spin_axis_deg,
             "inclinometer": self.inclinometer,

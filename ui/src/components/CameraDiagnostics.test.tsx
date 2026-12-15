@@ -135,6 +135,41 @@ describe('CameraDiagnostics', () => {
     expect(html).toContain('rejected_brand_new');
   });
 
+  it('renders the sensor cross-check even when no status codes exist', () => {
+    const html = renderToString(
+      <CameraDiagnostics
+        shot={makeShot({ experimental_camera_iwr_crosscheck: 'camera_without_iwr_range' })}
+      />
+    );
+
+    expect(html).toContain('Sensor cross-check');
+    expect(html).toContain('audit the radar or its calibration');
+  });
+
+  it('shows unknown cross-check codes verbatim', () => {
+    const html = renderToString(
+      <CameraDiagnostics
+        shot={makeShot({ experimental_camera_iwr_crosscheck: 'brand_new_check' })}
+      />
+    );
+
+    expect(html).toContain('brand_new_check');
+  });
+
+  it('shows the clubhead/OPS speed ratio with the delivery numbers', () => {
+    const html = renderToString(
+      <CameraDiagnostics
+        shot={makeShot({
+          experimental_fused_status: 'chained_high',
+          experimental_fused_clubhead_speed_ratio: 1.03,
+        })}
+      />
+    );
+
+    expect(html).toContain('Clubhead/OPS speed');
+    expect(html).toContain('1.03');
+  });
+
   it('renders inside the DebugPanel status tab', () => {
     const html = renderToString(
       <DebugPanel

@@ -45,6 +45,13 @@ const CAMERA_SELECTED = new Set([
 /** Statuses where the camera declined and the radar value stands. */
 const RADAR_STANDS = new Set(['radar', 'camera_withheld_fallback_iwr']);
 
+/** Sensor cross-check codes the fusion can record, with their explanations. */
+const CROSSCHECK_KEYS: Record<string, MessageKey> = {
+  iwr_depth_fused: 'camera.diag.crosscheck.iwr_depth_fused',
+  camera_without_iwr_range: 'camera.diag.crosscheck.camera_without_iwr_range',
+  camera_silent_iwr_stands: 'camera.diag.crosscheck.camera_silent_iwr_stands',
+};
+
 const WHY_KEYS: Record<string, MessageKey> = {
   camera_assisted_high: 'camera.diag.why.camera_assisted_high',
   camera_assisted_experimental: 'camera.diag.why.camera_assisted_experimental',
@@ -150,14 +157,16 @@ export function CameraDiagnostics({ shot }: { shot: Shot | null }) {
 
   const horizontal = shot.experimental_camera_horizontal_status ?? null;
   const delivery = shot.experimental_fused_status ?? null;
+  const crosscheck = shot.experimental_camera_iwr_crosscheck ?? null;
   const hasValues = [
     shot.experimental_camera_horizontal_deg,
     shot.experimental_camera_iwr_delta_deg,
     shot.experimental_fused_attack_angle_deg,
     shot.experimental_fused_club_path_deg,
+    shot.experimental_fused_clubhead_speed_ratio,
   ].some((value) => value != null);
 
-  if (!horizontal && !delivery && !hasValues) {
+  if (!horizontal && !delivery && !crosscheck && !hasValues) {
     return (
       <div className="debug-panel__section">
         <h4>{t('camera.diag.title')}</h4>
@@ -183,6 +192,12 @@ export function CameraDiagnostics({ shot }: { shot: Shot | null }) {
   if (shot.experimental_fused_club_path_confidence) {
     deliveryDetails.push([t('camera.diag.pathTier'), shot.experimental_fused_club_path_confidence]);
   }
+  if (shot.experimental_fused_clubhead_speed_ratio != null) {
+    deliveryDetails.push([
+      t('camera.diag.clubheadRatio'),
+      shot.experimental_fused_clubhead_speed_ratio.toFixed(2),
+    ]);
+  }
 
   return (
     <div className="debug-panel__section">
@@ -190,6 +205,16 @@ export function CameraDiagnostics({ shot }: { shot: Shot | null }) {
       <p className="debug-panel__hint">{t('camera.diag.subtitle')}</p>
       <StatusRow title={t('camera.diag.horizontal')} status={horizontal} details={horizontalDetails} />
       <StatusRow title={t('camera.diag.delivery')} status={delivery} details={deliveryDetails} />
+      {crosscheck ? (
+        <div className="camera-diag__row">
+          <div className="camera-diag__row-header">
+            <span className="camera-diag__title">{t('camera.diag.crosscheck')}</span>
+          </div>
+          <p className="camera-diag__why">
+            {CROSSCHECK_KEYS[crosscheck] ? t(CROSSCHECK_KEYS[crosscheck]) : crosscheck}
+          </p>
+        </div>
+      ) : null}
     </div>
   );
 }

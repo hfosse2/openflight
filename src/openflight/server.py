@@ -3212,6 +3212,7 @@ def _fuse_camera_club_delivery(
         shot.experimental_fused_status = fused.status
         shot.experimental_fused_attack_angle_confidence = fused.attack_confidence_tier
         shot.experimental_fused_club_path_confidence = fused.path_confidence_tier
+        shot.experimental_fused_clubhead_speed_ratio = fused.speed_ratio_ops
         shot.experimental_camera_trace_deg = None
         shot.experimental_aoa_offset_source = "none_chained_3d"
         logger.info(
@@ -3237,6 +3238,30 @@ def _fuse_camera_club_delivery(
             context={"stage": "club_delivery_fusion", "ball_speed_mph": shot.ball_speed_mph},
             exc=error,
         )
+
+
+def _camera_iwr_crosscheck(
+    *,
+    camera_selected: bool,
+    depth_source: str | None,
+    iwr_horizontal_deg: float | None,
+) -> str | None:
+    """Explainable sensor cross-check for the camera fusion.
+
+    - ``iwr_depth_fused``: the camera track was selected and the angle radar
+      supplied the range evidence — both sensors saw the ball.
+    - ``camera_without_iwr_range``: the camera tracked the ball on
+      camera-size depth because the angle radar provided no range evidence —
+      a radar-health signal worth auditing.
+    - ``camera_silent_iwr_stands``: the camera declined this shot but the
+      radar horizontal value stands.
+    - ``None``: nothing to cross-check (both sensors silent, no capture).
+    """
+    if camera_selected:
+        return "camera_without_iwr_range" if depth_source == "camera_size" else "iwr_depth_fused"
+    if iwr_horizontal_deg is not None:
+        return "camera_silent_iwr_stands"
+    return None
 
 
 def _fuse_camera_ball_flight(
@@ -3337,6 +3362,12 @@ def _fuse_camera_ball_flight(
             else f"{decision.status}:{estimate.status}"
         )
         shot.experimental_camera_iwr_delta_deg = decision.camera_iwr_delta_deg
+        shot.experimental_camera_iwr_crosscheck = _camera_iwr_crosscheck(
+            camera_selected=decision.source
+            in ("camera_assisted_experimental", "camera_only_experimental"),
+            depth_source=estimate.depth_source,
+            iwr_horizontal_deg=shot.iwr6843_horizontal_deg,
+        )
         if decision.selected_deg is not None:
             shot.launch_angle_horizontal = decision.selected_deg
             shot.launch_angle_horizontal_confidence = decision.confidence
