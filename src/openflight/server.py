@@ -483,12 +483,63 @@ def _cleanup_hardware_for_shutdown() -> bool:
     return True
 
 
+# How long shutdown waits for in-flight shot finalization to quiesce before
+# giving up on a full drain, and the watchdog backstop after that: a wedged
+# cleanup step (a serial read that never returns) must not hang the kiosk.
+_SHUTDOWN_DRAIN_TIMEOUT_S = 5.0
+_SHUTDOWN_HARD_TIMEOUT_S = 20.0
+
+
+def _wait_for_shot_finalization_drain(timeout_s: float = _SHUTDOWN_DRAIN_TIMEOUT_S) -> bool:
+    """Block until the ordered shot finalizer is idle, or the timeout hits.
+
+    Returns True when the pipeline quiesced (every detected shot logged),
+    False when it was still busy at the deadline.
+    """
+    with _shot_finalization_condition:
+        return _shot_finalization_condition.wait_for(
+            lambda: not _shot_finalization_order and not _shot_finalization_running,
+            timeout=timeout_s,
+        )
+
+
+def _force_exit_wedged_shutdown() -> None:
+    """Watchdog backstop: exit with a distinct code when cleanup wedges."""
+    logger.error(
+        "[SERVER] Shutdown cleanup exceeded %.0fs — forcing exit",
+        _SHUTDOWN_HARD_TIMEOUT_S,
+    )
+    os._exit(1)
+
+
 def _shutdown_process_after_delay(delay_s: float = 0.5) -> None:
-    """Give the HTTP/WebSocket response time to flush, then clean up and exit."""
+    """Give the HTTP/WebSocket response time to flush, then drain, clean up, exit.
+
+    Ordering is data safety: shots still finalizing must be logged before
+    ``stop_monitor`` → ``end_session`` closes the session file, so the drain
+    runs first (bounded). Cleanup then proceeds under a watchdog that forces
+    exit with a distinct code if a step wedges, so the kiosk always comes
+    back up.
+    """
     time.sleep(delay_s)
-    if not _cleanup_hardware_for_shutdown():
-        return
-    logger.info("[SERVER] Goodbye")
+
+    if not _wait_for_shot_finalization_drain():
+        logger.warning(
+            "[SERVER] Shot finalization still busy after %.0fs; shutting down without a full drain",
+            _SHUTDOWN_DRAIN_TIMEOUT_S,
+        )
+
+    watchdog = threading.Timer(_SHUTDOWN_HARD_TIMEOUT_S, _force_exit_wedged_shutdown)
+    watchdog.daemon = True
+    watchdog.start()
+    try:
+        if not _cleanup_hardware_for_shutdown():
+            return
+        logger.info("[SERVER] Goodbye")
+    finally:
+        watchdog.cancel()
+    # os._exit skips atexit; flush logging handlers explicitly first.
+    logging.shutdown()
     os._exit(0)
 
 
