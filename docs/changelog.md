@@ -110,6 +110,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Electron Kiosk Shell](electron-kiosk-shell.md#browser-local-state-breaking-on-first-electron-launch).
 
 ### Fixed
+- **The cloud data path survives a crash mid-write.** Config saves are
+  write-then-rename (temp + fsync + replace), and a corrupt file is set
+  aside and treated as absent instead of being fatal. A push lock keeps
+  concurrent uploads from interleaving. A power cut or crash can no
+  longer corrupt the spool state or lose the device token.
 - **A lost radar re-arm no longer costs every later swing.** The
   rolling-buffer re-arm is recorded when it times out, retried before the
   next capture wait, and retried again after idle timeouts — a single

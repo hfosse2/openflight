@@ -57,6 +57,34 @@ class TestPushedMarker:
         assert not (tmp_path / (path.name + ".state")).exists()
 
 
+class TestAtomicMarkerWrites:
+    """Markers are write-then-rename: a crash mid-write can't corrupt state."""
+
+    def test_no_temp_file_left_after_write(self, tmp_path):
+        path = _session(tmp_path)
+        spool.mark_pushed(path, session_id="abc", shot_count=5)
+        assert sorted(p.name for p in tmp_path.iterdir()) == [
+            path.name,
+            path.name + ".pushed",
+        ]
+
+    def test_failed_write_keeps_previous_marker_and_cleans_tmp(self, tmp_path, monkeypatch):
+        path = _session(tmp_path)
+        spool.record_failure(path, "5xx")
+        state_marker = tmp_path / (path.name + ".state")
+        before = state_marker.read_text()
+
+        def boom(*_args, **_kwargs):
+            raise RuntimeError("disk on fire")
+
+        monkeypatch.setattr(spool.json, "dumps", boom)
+        with pytest.raises(RuntimeError):
+            spool.record_failure(path, "second failure")
+
+        assert state_marker.read_text() == before  # previous marker intact
+        assert not (tmp_path / (path.name + ".state.tmp")).exists()  # no litter
+
+
 class TestParkedMarker:
     def test_mark_parked_creates_sidecar(self, tmp_path):
         path = _session(tmp_path)
