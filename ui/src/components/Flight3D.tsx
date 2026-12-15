@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { useI18n } from '../i18n/useI18n';
-import { buildFlightPath, type FlightPath3D } from '../utils/flight3d';
+import { buildFlightPath, flightMarkerSegment, type FlightPath3D } from '../utils/flight3d';
 
 interface Flight3DProps {
   trace: Array<[number, number, number]>;
@@ -98,17 +98,17 @@ function buildScene(container: HTMLDivElement, path: FlightPath3D): () => void {
   });
   observer.observe(container);
 
-  const segmentCount = path.points.length - 1;
   let frame = 0;
   const startedAt = performance.now();
 
   const animate = (now: number) => {
-    const progress = ((now - startedAt) / 1000 / LOOP_SECONDS) % 1;
-    const position = progress * segmentCount;
-    const index = Math.min(Math.floor(position), segmentCount - 1);
-    const blend = position - index;
-    const from = path.points[index];
-    const to = path.points[index + 1];
+    const { from: fromIndex, to: toIndex, blend } = flightMarkerSegment(
+      path.points.length,
+      (now - startedAt) / 1000,
+      LOOP_SECONDS
+    );
+    const from = path.points[fromIndex];
+    const to = path.points[toIndex];
     ball.position.set(
       from[0] + (to[0] - from[0]) * blend,
       from[1] + (to[1] - from[1]) * blend,
