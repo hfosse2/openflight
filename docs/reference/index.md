@@ -20,7 +20,11 @@ Lookup material, not narrative. If you are trying to *do* something, the
 
 - :material-code-json: **[Session log schema](session-log.md)**
 
-    All 20 JSONL entry types and what they contain.
+    All 17 JSONL entry types and what they contain.
+
+- :material-api: **[Data API](api.md)**
+
+    The read-only HTTP surface: shot stream (SSE), camera, status.
 
 - :material-tune: **[Constants](constants.md)**
 
