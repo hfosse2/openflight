@@ -1,7 +1,3 @@
----
-icon: lucide/api
----
-
 # Data API
 
 OpenFlight serves a read-only HTTP data API alongside the kiosk UI. It exists
