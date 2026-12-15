@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Per-club trends.** A new Trends tab charts ball speed, swing
+  speed, and smash factor over recent shots per club as
+  dependency-free SVG sparklines, so form drift is visible at a
+  glance.
 - **Per-club dispersion.** The Stats panel draws a 1σ dispersion
   ellipse (lateral vs carry) per club from the session's shots — the
   classic grouping view, computed in closed form from the 2×2
