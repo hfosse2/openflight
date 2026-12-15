@@ -203,6 +203,12 @@ export const es: Messages = {
   'drill.progress': '{completed}/{total}',
   'drill.hits': '{count} aciertos',
 
+  'app.flight3d': 'Vuelo 3D',
+  'flight3d.title': 'Vuelo del golpe en 3D',
+  'flight3d.close': 'Cerrar el vuelo 3D',
+  'flight3d.loading': 'Cargando la vista 3D',
+  'flight3d.scene': 'Trayectoria del golpe en tres dimensiones',
+
   'clubGroup.Irons': 'Hierros',
   'clubGroup.Hybrids': 'Híbridos',
   'clubGroup.Woods': 'Maderas',

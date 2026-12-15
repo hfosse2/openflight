@@ -13,6 +13,7 @@ from openflight.ballistics import (
     MPH_TO_MPS,
     SP_FIT_MAX,
     SPIN_DECAY_RATE,
+    TRACE_3D_MAX_POINTS,
     TRACE_MAX_POINTS,
     LaunchConditions,
     Trajectory,
@@ -21,6 +22,7 @@ from openflight.ballistics import (
     _derivatives,
     _poly,
     compact_trace,
+    compact_trace_3d,
     resolve_launch,
     simulate,
 )
@@ -238,6 +240,70 @@ class TestCompactTrace:
     def test_fade_trace_ends_right_of_the_target_line(self):
         traj = simulate(_driver(axis=10.0))
         trace = compact_trace(traj)
+        assert trace[-1][1] > 3.0
+
+
+class TestCompactTrace3D:
+    def test_caps_points_and_keeps_endpoints(self):
+        traj = simulate(_driver())
+        trace = compact_trace_3d(traj)
+
+        assert len(trace) == TRACE_3D_MAX_POINTS
+        assert trace[0] == [0.0, 0.0, 0.0]  # launch is the origin
+        last_point = traj.points[-1]
+        assert trace[-1] == [
+            round(last_point.x, 1),
+            round(last_point.y, 1),
+            round(last_point.z, 1),
+        ]
+        # Downrange progress never reverses; height rises then falls.
+        assert all(trace[i][0] <= trace[i + 1][0] for i in range(len(trace) - 1))
+        apex_index = max(range(len(trace)), key=lambda i: trace[i][2])
+        assert 0 < apex_index < len(trace) - 1
+        assert trace[-1][2] == pytest.approx(0.0, abs=0.1)
+
+    def test_matches_the_2d_trace_at_equal_caps(self):
+        traj = simulate(_driver(axis=8.0))
+        trace_2d = compact_trace(traj, max_points=TRACE_3D_MAX_POINTS)
+        trace_3d = compact_trace_3d(traj, max_points=TRACE_3D_MAX_POINTS)
+
+        # Same simulate() run, same downsampling contract: at an equal cap
+        # the 3D path's first two components equal the 2D trace exactly.
+        assert len(trace_2d) == len(trace_3d)
+        for (x, y), (x3, y3, _) in zip(trace_2d, trace_3d):
+            assert (x, y) == (x3, y3)
+
+    def test_rounds_to_one_decimal(self):
+        traj = simulate(_driver())
+        for x, y, z in compact_trace_3d(traj):
+            assert round(x, 1) == x
+            assert round(y, 1) == y
+            assert round(z, 1) == z
+
+    def test_passthrough_when_under_the_cap(self):
+        traj = simulate(_driver())
+        trace = compact_trace_3d(traj, max_points=len(traj.points))
+        assert len(trace) == len(traj.points)
+
+    def test_empty_trajectory_yields_empty_path(self):
+        traj = Trajectory(
+            points=[],
+            carry_yards=0.0,
+            apex_yards=0.0,
+            lateral_yards=0.0,
+            flight_time_s=0.0,
+            landing_speed_mph=0.0,
+            landing_angle_deg=0.0,
+        )
+        assert compact_trace_3d(traj) == []
+
+    def test_degenerate_max_points_keeps_only_launch(self):
+        traj = simulate(_driver())
+        assert compact_trace_3d(traj, max_points=1) == [[0.0, 0.0, 0.0]]
+
+    def test_fade_path_ends_right_of_the_target_line(self):
+        traj = simulate(_driver(axis=10.0))
+        trace = compact_trace_3d(traj)
         assert trace[-1][1] > 3.0
 
 

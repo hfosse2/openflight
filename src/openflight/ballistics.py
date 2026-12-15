@@ -79,6 +79,9 @@ SAMPLE_INTERVAL_S = 0.05
 # Cap for the persisted top-down trace (TV shot tracer): a 6 s flight samples
 # at 0.05 s ≈ 120 points, too many for every shot's payload/log entry.
 TRACE_MAX_POINTS = 40
+# Cap for the persisted 3D flight path (Phase 5 3D view): slightly higher
+# than the 2D trace because the path is the scene's main geometry.
+TRACE_3D_MAX_POINTS = 80
 
 # Club-typical spin (RPM) from TrackMan PGA Tour averages.
 # Used as fallback when measured spin is missing or low-confidence.
@@ -393,6 +396,16 @@ def simulate(
     )
 
 
+def _trace_indices(count: int, max_points: int) -> list:
+    """Evenly spaced sample indices covering first and last, capped at
+    ``max_points``. Degenerate requests keep at most ``max_points`` leading
+    samples."""
+    if count <= max_points or max_points < 2:
+        return list(range(min(count, max_points)))
+    last_index = count - 1
+    return [round(i * last_index / (max_points - 1)) for i in range(max_points)]
+
+
 def compact_trace(trajectory: Trajectory, max_points: int = TRACE_MAX_POINTS) -> list:
     """
     Top-down ball-flight trace for the TV shot tracer: [[downrange_yd,
@@ -403,16 +416,28 @@ def compact_trace(trajectory: Trajectory, max_points: int = TRACE_MAX_POINTS) ->
 
     Downsamples to at most `max_points` — first sample, evenly spaced
     intermediates, and the landing sample — so the persisted trace stays a
-    few hundred bytes per shot. The 3D view re-simulates from the shot's
-    launch conditions instead of storing full 3D points.
+    few hundred bytes per shot. The 3D view renders the companion
+    `compact_trace_3d` path from the same simulate() run.
     """
     points = trajectory.points
     if not points:
         return []
-    n = len(points)
-    if n <= max_points or max_points < 2:
-        selected = points if n <= max_points else points[:max_points]
-    else:
-        last_index = n - 1
-        selected = [points[round(i * last_index / (max_points - 1))] for i in range(max_points)]
+    selected = [points[i] for i in _trace_indices(len(points), max_points)]
     return [[round(p.x, 1), round(p.y, 1)] for p in selected]
+
+
+def compact_trace_3d(trajectory: Trajectory, max_points: int = TRACE_3D_MAX_POINTS) -> list:
+    """
+    Full 3D ball-flight path for the Phase 5 3D view: [[x_yd, y_yd,
+    z_yd], ...] rounded to 0.1 yd, x = downrange, y = lateral, z = height.
+
+    Same downsampling contract as `compact_trace` (first sample, evenly
+    spaced intermediates, landing sample); the two traces come from the
+    same simulate() run, so the 2D tracer and the 3D view can never
+    disagree about a shot's shape.
+    """
+    points = trajectory.points
+    if not points:
+        return []
+    selected = [points[i] for i in _trace_indices(len(points), max_points)]
+    return [[round(p.x, 1), round(p.y, 1), round(p.z, 1)] for p in selected]

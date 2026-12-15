@@ -201,6 +201,12 @@ export const en = {
   'drill.progress': '{completed}/{total}',
   'drill.hits': '{count} hits',
 
+  'app.flight3d': '3D flight',
+  'flight3d.title': '3D ball flight',
+  'flight3d.close': 'Close 3D flight',
+  'flight3d.loading': 'Loading 3D view',
+  'flight3d.scene': 'Three-dimensional ball flight path',
+
   'clubGroup.Irons': 'Irons',
   'clubGroup.Hybrids': 'Hybrids',
   'clubGroup.Woods': 'Woods',
