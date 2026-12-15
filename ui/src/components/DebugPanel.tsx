@@ -20,6 +20,7 @@ const REASON_DISPLAY: Record<string, string> = {
   accepted: 'Shot detected',
   no_response: 'No data from radar after trigger',
   parse_failed: 'Failed to parse radar data',
+  truncated_dump: 'Radar dump truncated on the wire',
   no_outbound_speed: 'No outbound speed >= 15 mph',
   processing_failed: 'Failed to process capture data',
   shot_validation_failed: 'Ball speed too low for shot',
