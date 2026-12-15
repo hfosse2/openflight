@@ -736,6 +736,84 @@
   letter-spacing: -0.03em;
 }
 
+/* Per-club dispersion: bias readout + lateral/carry scatter with the
+   1-sigma covariance ellipse (design doc 7a extension). */
+.stats-panel__dispersion {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 26px 18px;
+  border-top: 1px solid var(--color-border);
+}
+
+.stats-panel__dispersion-header {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.stats-panel__dispersion-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.stats-panel__dispersion-club {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+.stats-panel__dispersion-readout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 16px;
+}
+
+.stats-panel__dispersion-bias {
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.stats-panel__dispersion-detail,
+.stats-panel__dispersion-sample,
+.stats-panel__dispersion-side {
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+.stats-panel__dispersion-empty {
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+}
+
+.dispersion-plot {
+  width: 100%;
+  max-width: 320px;
+  height: auto;
+}
+
+.dispersion-plot__target {
+  stroke: var(--color-border);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+
+.dispersion-plot__ellipse {
+  fill: none;
+  stroke: var(--color-accent);
+  stroke-width: 1.5;
+  opacity: 0.85;
+}
+
+.dispersion-plot__point {
+  fill: currentColor;
+  opacity: 0.55;
+}
+
 /* --------------------------------------------------------- profiles panel -- */
 
 .profiles-panel__grid {

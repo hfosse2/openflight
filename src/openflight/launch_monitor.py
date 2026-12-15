@@ -214,6 +214,7 @@ class Shot:
         landing_speed_mph: Ball speed at ground contact (mph), simulator shots only
         landing_angle_deg: Descent angle at ground contact (degrees), simulator shots only
         total_yards: Carry plus rollout estimate (yards), simulator shots only
+        lateral_yards: Signed landing lateral offset (yards; right positive), simulator shots only
         mode: Shot source — "streaming", "rolling-buffer", or "mock"
         readings_data: Serialized readings for session logging
         camera_replay: Public replay metadata for a matched high-speed capture
@@ -267,6 +268,9 @@ class Shot:
     landing_speed_mph: Optional[float] = None
     landing_angle_deg: Optional[float] = None
     total_yards: Optional[float] = None
+    # Signed landing lateral offset (yards; right positive), from the physics
+    # simulator — the dispersion input. Populated only when the simulator ran.
+    lateral_yards: Optional[float] = None
     mode: str = "rolling-buffer"
     profile_id: str = ""
     profile_name: str = ""
@@ -513,6 +517,7 @@ class Shot:
             "landing_speed_mph": self.landing_speed_mph,
             "landing_angle_deg": self.landing_angle_deg,
             "total_yards": self.total_yards,
+            "lateral_yards": self.lateral_yards,
         }
 
 
