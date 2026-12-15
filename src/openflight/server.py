@@ -3732,6 +3732,10 @@ def _finalize_shot_detected(
         if conditions is not None:
             trajectory = simulate(conditions)
             shot.carry_spin_adjusted = trajectory.carry_yards
+            shot.apex_yards = trajectory.apex_yards
+            shot.landing_speed_mph = trajectory.landing_speed_mph
+            shot.landing_angle_deg = trajectory.landing_angle_deg
+            shot.total_yards = trajectory.total_yards
             logger.info(
                 "[SERVER] Ballistic carry: %.0f yds (spin: %.0f rpm, source: %s)",
                 shot.carry_spin_adjusted,
@@ -3756,6 +3760,12 @@ def _finalize_shot_detected(
                 shot.club,
                 club_speed_mph=shot.club_speed_mph,
             )
+            # Table carry knows nothing about apex/landing; clear any stale
+            # simulator values so the shot card can't show a mismatched pair.
+            shot.apex_yards = None
+            shot.landing_speed_mph = None
+            shot.landing_angle_deg = None
+            shot.total_yards = None
             reason = "ballistics disabled" if not ballistics_enabled else "no launch angle"
             logger.info(
                 "[SERVER] Table carry (%s): %.0f yds (spin: %.0f rpm%s)",
