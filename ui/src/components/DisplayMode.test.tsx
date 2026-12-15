@@ -57,6 +57,29 @@ describe('DisplayMode', () => {
     expect(html).toContain('Camera unavailable');
   });
 
+  it('renders the shot-shape trace when the shot carries a simulator trace', () => {
+    const html = renderToString(
+      <DisplayMode
+        connected
+        captureSettings={captureSettings}
+        latestShot={{ ...shot, trajectory_trace: [[0, 0], [120, 2], [250, 5]] }}
+        shots={[shot]}
+      />
+    );
+
+    expect(html).toContain('Shot shape');
+    expect(html).toContain('shot-trace__path');
+    expect(html).toContain('shot-trace__end');
+  });
+
+  it('omits the trace for table-carry shots', () => {
+    const html = renderToString(
+      <DisplayMode connected captureSettings={captureSettings} latestShot={shot} shots={[shot]} />
+    );
+
+    expect(html).not.toContain('shot-trace');
+  });
+
   it('shows rejection details for status-only experimental club metrics', () => {
     const rejectedShot: Shot = {
       ...shot,

@@ -135,6 +135,52 @@
   flex: 1;
 }
 
+/* Shot-shape trace inset (C4 / Phase 5): only rendered when the shot carries
+   a simulator trajectory. */
+.display-mode__trace {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.display-mode__trace-label {
+  color: var(--color-text-muted);
+  font-size: clamp(0.75rem, 1vw, 0.95rem);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.shot-trace {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+}
+
+.shot-trace__target {
+  stroke: var(--color-border);
+  stroke-width: 1;
+  stroke-dasharray: 4 4;
+}
+
+.shot-trace__path {
+  stroke: var(--color-accent);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.shot-trace__start {
+  fill: var(--color-text-muted);
+}
+
+.shot-trace__end {
+  fill: var(--color-accent);
+}
+
 .display-mode__recent {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));

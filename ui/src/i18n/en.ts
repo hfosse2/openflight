@@ -223,6 +223,7 @@ export const en = {
   'display.recentEmpty': 'Recent shots will appear here',
   'display.thisSession': 'this session',
   'display.ready': 'Ready',
+  'display.shotTrace': 'Shot shape',
   'display.ballSpeed': 'Ball Speed',
   'display.clubSpeed': 'Club Speed',
   'display.launch': 'Launch',

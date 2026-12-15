@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Shot-shape trace on the TV display.** The display shot card draws
+  the simulated flight path top-down (downrange vs lateral), so a fade
+  or draw is visible the moment the shot lands. The trace is persisted
+  on the shot (session log included) and cleared with the table-carry
+  fallback.
 - **Per-club trends.** A new Trends tab charts ball speed, swing
   speed, and smash factor over recent shots per club as
   dependency-free SVG sparklines, so form drift is visible at a

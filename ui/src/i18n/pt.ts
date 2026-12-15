@@ -225,6 +225,7 @@ export const pt: Messages = {
   'display.recentEmpty': 'As tacadas recentes aparecerão aqui',
   'display.thisSession': 'esta sessão',
   'display.ready': 'Pronto',
+  'display.shotTrace': 'Forma do golpe',
   'display.ballSpeed': 'Vel. bola',
   'display.clubSpeed': 'Vel. taco',
   'display.launch': 'Saída',
