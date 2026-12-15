@@ -61,6 +61,7 @@ Written by `src/openflight/session_logger.py`.
 | `sim_status` | Simulator connection status changed. |
 | `sim_player` | Player state — target, handedness, club. |
 | `power_status` | Battery and external-power status. |
+| `drill_complete` | A kiosk drill finished: club, target shots, carry window, per-shot hits and carries. |
 
 ## Size
 
