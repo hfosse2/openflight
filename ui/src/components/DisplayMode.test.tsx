@@ -73,4 +73,38 @@ describe('DisplayMode', () => {
     expect(html).toContain('experimental · rejected: no club track');
     expect(html).toContain('experimental · rejected: no pre impact frames');
   });
+
+  it('renders ballistic shot-card fields when the simulator ran', () => {
+    const simulatedShot: Shot = {
+      ...shot,
+      apex_yards: 92,
+      landing_speed_mph: 104,
+      landing_angle_deg: 41.5,
+      total_yards: 289,
+    };
+
+    const html = renderToString(
+      <DisplayMode connected captureSettings={captureSettings} latestShot={simulatedShot} shots={[simulatedShot]} />
+    );
+
+    expect(html).toContain('Apex');
+    expect(html).toContain('92');
+    expect(html).toContain('Landing speed');
+    expect(html).toContain('104');
+    expect(html).toContain('Landing angle');
+    expect(html).toContain('41.5');
+    expect(html).toContain('Total');
+    expect(html).toContain('289');
+  });
+
+  it('omits ballistic shot-card fields for table-carry shots', () => {
+    const html = renderToString(
+      <DisplayMode connected captureSettings={captureSettings} latestShot={shot} shots={[shot]} />
+    );
+
+    expect(html).not.toContain('Apex');
+    expect(html).not.toContain('Landing speed');
+    expect(html).not.toContain('Landing angle');
+    expect(html).not.toContain('>Total<');
+  });
 });

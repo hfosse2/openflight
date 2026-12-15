@@ -60,6 +60,12 @@ export interface Shot {
   spin_method?: string | null;
   spin_multipath_fade_hz?: number | null;
   carry_spin_adjusted: number | null;
+  // Ballistic trajectory outcomes (server physics simulator; null when the
+  // table estimator handled the shot).
+  apex_yards?: number | null;
+  landing_speed_mph?: number | null;
+  landing_angle_deg?: number | null;
+  total_yards?: number | null;
   swing_speed_duration_ms?: number;
   swing_speed_reading_count?: number;
   swing_speed_trigger_mph?: number;

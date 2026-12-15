@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **The shot card shows the full ballistic picture.** Apex, landing
+  speed, landing angle, and total (carry + rollout) now appear on the
+  kiosk shot card and in the session log whenever the simulator ran.
+  The table-carry fallback clears them, so a card can never pair table
+  carry with simulator landing data.
 - **`scripts/setup/setup.sh` offers the low-battery shutdown.** Answering yes
   to the Geekworm X1202/X1206 question now also asks whether to install
   `openflight-battery-guard.service` (default yes). A failed Geekworm step,

@@ -210,6 +210,10 @@ class Shot:
         spin_phase_confirmed: Whether phase recovered a low-SNR spin
         spin_rejection_reason: Why spin was withheld, if it was rejected
         carry_spin_adjusted: Carry distance adjusted for spin (yards)
+        apex_yards: Peak trajectory height (yards), simulator shots only
+        landing_speed_mph: Ball speed at ground contact (mph), simulator shots only
+        landing_angle_deg: Descent angle at ground contact (degrees), simulator shots only
+        total_yards: Carry plus rollout estimate (yards), simulator shots only
         mode: Shot source — "streaming", "rolling-buffer", or "mock"
         readings_data: Serialized readings for session logging
         camera_replay: Public replay metadata for a matched high-speed capture
@@ -257,6 +261,12 @@ class Shot:
     spin_phase_confirmed: bool = False
     spin_rejection_reason: Optional[str] = None
     carry_spin_adjusted: Optional[float] = None
+    # Ballistic trajectory outcomes; populated only when the physics
+    # simulator ran for this shot (server._finalize_shot_detected).
+    apex_yards: Optional[float] = None
+    landing_speed_mph: Optional[float] = None
+    landing_angle_deg: Optional[float] = None
+    total_yards: Optional[float] = None
     mode: str = "rolling-buffer"
     profile_id: str = ""
     profile_name: str = ""
@@ -467,6 +477,10 @@ class Shot:
             "spin_phase_confirmed": self.spin_phase_confirmed,
             "spin_rejection_reason": self.spin_rejection_reason,
             "carry_spin_adjusted": self.carry_spin_adjusted,
+            "apex_yards": self.apex_yards,
+            "landing_speed_mph": self.landing_speed_mph,
+            "landing_angle_deg": self.landing_angle_deg,
+            "total_yards": self.total_yards,
         }
 
 
