@@ -51,6 +51,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [OPS243 internal trigger and firmware updates](reference/ops243-firmware-history.md).
 
 ### Changed
+- **Radar dumps pace on the monotonic clock and explain their own
+  truncation.** An NTP step during a multi-second read can no longer
+  truncate or wedge a dump. An incomplete dump is reported as
+  `truncated_dump` (with a DebugPanel label) instead of a bare parse
+  failure, so the sound trigger knows the capture never finished.
 - **One stalled simulator can no longer block the others.** Each sim
   connector now owns a bounded send queue and a daemon sender thread,
   so the shot pipeline never writes to a laggy or remote sim socket on
