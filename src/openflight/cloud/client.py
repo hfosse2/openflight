@@ -9,6 +9,7 @@ code. See docs/reference/cloud-uploader-spec.md.
 """
 
 import json
+import re
 import urllib.error
 import urllib.request
 from collections import namedtuple
@@ -17,6 +18,20 @@ from typing import Callable, Dict, Optional
 
 API_PREFIX = "/v1"
 DEFAULT_TIMEOUT = 30
+
+# URL path segments come from session manifests and .pushed markers. Keep
+# them to a conservative charset so a corrupt manifest can't walk the path
+# or inject separators. The server validates too; this fails fast before
+# any network I/O.
+_SAFE_SEGMENT = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+
+
+def _safe_segment(value: str, name: str) -> str:
+    """Validate a value destined for a URL path segment. Raises ValueError."""
+    if not isinstance(value, str) or not _SAFE_SEGMENT.match(value) or ".." in value:
+        raise ValueError(f"invalid {name}: {value!r}")
+    return value
+
 
 HttpResponse = namedtuple("HttpResponse", ["status", "headers", "body"])
 
@@ -206,7 +221,11 @@ class CloudClient:
         )
 
     def upload_session(self, session_id: str, gzipped_body: bytes) -> UploadResult:
-        """PUT a filtered, gzipped session. Maps status -> spool action."""
+        """PUT a filtered, gzipped session. Maps status -> spool action.
+
+        Raises ValueError if the session id is not a safe path segment.
+        """
+        session_id = _safe_segment(session_id, "session_id")
         headers = {
             "Content-Type": "application/x-ndjson",
             "Content-Encoding": "gzip",
@@ -259,15 +278,22 @@ class CloudClient:
         Only valid after the session itself uploaded; the server matches the
         capture to the shot by ``shot_number``. A 404 means the server doesn't
         have the session (yet), so it maps to ``retry``.
+
+        Raises ValueError if the session id, capture kind, or shot number is
+        not safe to embed in the URL path.
         """
+        session_id = _safe_segment(session_id, "session_id")
+        kind = _safe_segment(kind, "capture kind")
+        shot_number = int(shot_number)
         headers = {"Content-Type": "application/octet-stream"}
         if filename:
-            headers["X-Capture-Filename"] = filename
+            # Header values must not carry CR/LF (header injection).
+            headers["X-Capture-Filename"] = filename.replace("\r", " ").replace("\n", " ")
         if self.token:
             headers["Authorization"] = f"Bearer {self.token}"
         resp = self._request(
             "PUT",
-            self._url(f"/sessions/{session_id}/captures/{kind}/{int(shot_number)}"),
+            self._url(f"/sessions/{session_id}/captures/{kind}/{shot_number}"),
             data=data,
             headers=headers,
             timeout=self.timeout,

@@ -121,6 +121,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [Electron Kiosk Shell](electron-kiosk-shell.md#browser-local-state-breaking-on-first-electron-launch).
 
 ### Fixed
+- **The cloud uploader confines what it reads and sends.** URL path
+  segments built from session manifests are validated before any
+  network I/O, the capture-filename header is neutralized against
+  injection, and a log-dir jail requires marker paths to resolve inside
+  the spool — a tampered marker can no longer make the uploader read
+  arbitrary files. Unsafe ids and outside-jail paths park with
+  explainable reasons; interrupted uploads stay resumable.
 - **Stale ball tracks age out.** The camera tracker now feeds blank
   frames to ByteTrack instead of returning early when the detector
   finds nothing, so track aging advances every frame. A lost ball's

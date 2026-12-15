@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 import pytest
 
 from openflight.cloud import commands, spool
-from openflight.cloud.client import LinkPoll, LinkStart, UploadResult
+from openflight.cloud.client import CloudNetworkError, LinkPoll, LinkStart, UploadResult
 from openflight.cloud.config import CloudConfig
 
 
@@ -63,6 +63,42 @@ class TestPush:
         result = commands.cmd_push(config, tmp_path, client, out=lambda _m: None)
         assert result["skipped"] == "inactive"
         assert client.uploaded == []
+
+    def test_interrupted_upload_leaves_spool_resumable(self, tmp_path):
+        """A push killed mid-upload must not lose the session.
+
+        The marker is only written atomically after a successful upload, so
+        a process kill / network drop between request and response leaves the
+        session queued; the next push resumes it.
+        """
+        path = _write_session(
+            tmp_path,
+            "session_a.jsonl",
+            {"type": "session_start", "session_uuid": "1f0e9c2a-7b3d-4e5f-8a9b-0c1d2e3f4a5b"},
+            {"type": "shot_detected", "ball_speed_mph": 90},
+        )
+
+        class DyingClient(FakeClient):
+            """Fails the first upload attempt, succeeds afterwards."""
+
+            def __init__(self):
+                super().__init__()
+                self.attempts = 0
+
+            def upload_session(self, session_id, body):
+                self.attempts += 1
+                if self.attempts == 1:
+                    raise CloudNetworkError("connection reset mid-upload")
+                return UploadResult(201, action="success", session_id=session_id, shot_count=1)
+
+        first = commands.cmd_push(_linked_config(), tmp_path, DyingClient(), out=lambda _m: None)
+        assert first["offline"] is True
+        assert not spool.is_pushed(path)  # the interrupted push left no marker
+
+        survivor = DyingClient()
+        survivor.attempts = 1  # its "first" attempt is really the retry
+        commands.cmd_push(_linked_config(), tmp_path, survivor, out=lambda _m: None)
+        assert spool.is_pushed(path)  # resumed: the session made it to the cloud
 
     def test_success_marks_pushed(self, tmp_path):
         path = _write_session(
