@@ -156,9 +156,7 @@ class SwingSpeedMonitor:
         """Remove the reps stamped with one profile id and return them."""
         with self._lock:
             removed = [
-                event
-                for event in self._events
-                if getattr(event, "profile_id", "") == profile_id
+                event for event in self._events if getattr(event, "profile_id", "") == profile_id
             ]
             self._events = [
                 event for event in self._events if getattr(event, "profile_id", "") != profile_id

@@ -1265,8 +1265,6 @@ def api_screen_sleep():
         return jsonify({"error": "Unable to control backlight"}), 500
 
 
-
-
 @app.route("/api/shutdown", methods=["POST"])
 def api_shutdown():
     """Cleanly shut down the server via REST API."""
