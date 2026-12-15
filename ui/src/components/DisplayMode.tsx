@@ -6,6 +6,7 @@ import { useUnitPreference } from '../state/useUnitPreference';
 import { formatDistance, formatSpeed, getDistanceUnit, getSpeedUnit, type UnitSystem } from '../utils/units';
 import { getServerOrigin } from '../utils/serverOrigin';
 import { MetricCard } from './ui/MetricCard';
+import { ShotTrace } from './ShotTrace';
 import { getHtmlLang, type MessageKey } from '../i18n';
 import { useI18n } from '../i18n/useI18n';
 import './DisplayMode.css';
@@ -298,6 +299,12 @@ export function DisplayMode({ connected, captureSettings, latestShot, shots }: D
             {toMetricCard(metrics[1], true)}
           </div>
           <div className="display-mode__metrics-grid">{metrics.slice(2).map((metric) => toMetricCard(metric))}</div>
+          {latestShot?.trajectory_trace && latestShot.trajectory_trace.length > 0 ? (
+            <div className="display-mode__trace">
+              <div className="display-mode__trace-label">{t('display.shotTrace')}</div>
+              <ShotTrace trace={latestShot.trajectory_trace} />
+            </div>
+          ) : null}
         </div>
       </section>
 

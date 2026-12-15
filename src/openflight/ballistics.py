@@ -76,6 +76,9 @@ MAX_FLIGHT_SECONDS = 15.0
 # runs at DT_SECONDS; this only controls how many points the caller sees,
 # keeping payload size reasonable for UI/log consumers.
 SAMPLE_INTERVAL_S = 0.05
+# Cap for the persisted top-down trace (TV shot tracer): a 6 s flight samples
+# at 0.05 s ≈ 120 points, too many for every shot's payload/log entry.
+TRACE_MAX_POINTS = 40
 
 # Club-typical spin (RPM) from TrackMan PGA Tour averages.
 # Used as fallback when measured spin is missing or low-confidence.
@@ -388,3 +391,28 @@ def simulate(
         landing_speed_mph=v_final * MPS_TO_MPH,
         landing_angle_deg=landing_angle,
     )
+
+
+def compact_trace(trajectory: Trajectory, max_points: int = TRACE_MAX_POINTS) -> list:
+    """
+    Top-down ball-flight trace for the TV shot tracer: [[downrange_yd,
+    lateral_yd], ...] rounded to 0.1 yd.
+
+    Trajectory points already carry x/y in yards (converted when appended),
+    so this only downsamples and rounds — never rescales.
+
+    Downsamples to at most `max_points` — first sample, evenly spaced
+    intermediates, and the landing sample — so the persisted trace stays a
+    few hundred bytes per shot. The 3D view re-simulates from the shot's
+    launch conditions instead of storing full 3D points.
+    """
+    points = trajectory.points
+    if not points:
+        return []
+    n = len(points)
+    if n <= max_points or max_points < 2:
+        selected = points if n <= max_points else points[:max_points]
+    else:
+        last_index = n - 1
+        selected = [points[round(i * last_index / (max_points - 1))] for i in range(max_points)]
+    return [[round(p.x, 1), round(p.y, 1)] for p in selected]
