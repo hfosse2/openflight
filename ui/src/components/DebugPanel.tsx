@@ -1,6 +1,7 @@
 import { memo, useState } from 'react';
 import type { DebugReading, RadarConfig, DebugShotLog } from '../types/socket';
-import type { TriggerDiagnostic, TriggerStatus } from '../types/shot';
+import type { TriggerDiagnostic, TriggerStatus, Shot } from '../types/shot';
+import { CameraDiagnostics } from './CameraDiagnostics';
 import './DebugPanel.css';
 
 interface DebugPanelProps {
@@ -14,6 +15,8 @@ interface DebugPanelProps {
   onReinitializeRadar: () => Promise<{ ok: boolean; message: string }>;
   triggerDiagnostics: TriggerDiagnostic[];
   triggerStatus: TriggerStatus;
+  /** Latest shot, for the camera quality-gate diagnostics section. */
+  shot?: Shot | null;
 }
 
 const REASON_DISPLAY: Record<string, string> = {
@@ -309,6 +312,7 @@ export function DebugPanel({
   onReinitializeRadar,
   triggerDiagnostics,
   triggerStatus,
+  shot,
 }: DebugPanelProps) {
   const [activeTab, setActiveTab] = useState<DebugTab>('status');
   const [recoveryBusy, setRecoveryBusy] = useState(false);
@@ -385,6 +389,7 @@ export function DebugPanel({
               </div>
             )}
             {isRollingBuffer && <LastTriggerCard diag={lastDiag} />}
+            <CameraDiagnostics shot={shot ?? null} />
             {!isRollingBuffer && triggerStatus.mode !== 'mock' && (
               <div className="debug-panel__section">
                 <p className="debug-panel__hint">
