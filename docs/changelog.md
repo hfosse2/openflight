@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Inline camera replay beside the shot row.** The Shots panel's ▶
+  plays the high-speed capture embedded in the row itself (native
+  controls, autoplay muted, mirror support, retry) instead of opening
+  the modal player. The Live panel keeps the modal.
 - **Drill mode.** The Live header starts a drill: pick a club, a shot
   count, and a carry window, and every swing is scored live
   (hit/miss dots, progress). Swings outside the club's window are

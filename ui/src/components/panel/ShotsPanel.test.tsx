@@ -43,7 +43,7 @@ function makeShot(overrides: Partial<Shot> = {}): Shot {
 const render = (shots: Shot[]) =>
   text(
     renderToString(
-      <ShotsPanel shots={shots} profileId="james" profileName="James" onDeleteShot={() => {}} onReplayShot={() => {}} />
+      <ShotsPanel shots={shots} profileId="james" profileName="James" onDeleteShot={() => {}} />
     )
   );
 
@@ -145,6 +145,9 @@ describe('ShotsPanel', () => {
 
     expect(html.match(/shots-panel__replay/g)).toHaveLength(1);
     expect(html).toContain('aria-label="Replay shot 2"');
+    // Collapsed by default: the inline player opens on demand.
+    expect(html).toMatch(/class="shots-panel__replay"[^>]*aria-expanded="false"/);
+    expect(html).not.toContain('inline-replay');
   });
 
   it('labels a swing-speed row with its implement', () => {
