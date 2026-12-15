@@ -172,3 +172,39 @@ class TestUploadSession:
         assert call["headers"]["Content-Type"] == "application/x-ndjson"
         assert call["headers"]["Content-Encoding"] == "gzip"
         assert call["data"] == b"gzbytes"
+
+
+class TestPathConfinement:
+    """URL path segments from manifests/markers are validated before any I/O."""
+
+    def _client(self, responses=None):
+        t = FakeTransport(responses or [])
+        return cl.CloudClient("https://e.test", request_fn=t), t
+
+    def test_upload_session_rejects_path_traversal(self):
+        client, t = self._client()
+        with pytest.raises(ValueError):
+            client.upload_session("../../admin", b"gz")
+        assert t.calls == []  # nothing hit the network
+
+    @pytest.mark.parametrize("bad", ["", "../x", "a/b", "with space", "-lead", "x" * 129])
+    def test_upload_capture_rejects_unsafe_segments(self, bad):
+        client, t = self._client()
+        with pytest.raises(ValueError):
+            client.upload_capture(bad, "iwr6843", 1, b"data")
+        if bad:
+            with pytest.raises(ValueError):
+                client.upload_capture("sess-1", bad, 1, b"data")
+        assert t.calls == []
+
+    def test_upload_session_accepts_uuid(self):
+        client, t = self._client([_resp(201, {"session_id": "s1", "shot_count": 1})])
+        result = client.upload_session("1f0e9c2a-7b3d-4e5f-8a9b-0c1d2e3f4a5b", b"gz")
+        assert result.action == "success"
+        assert t.calls[0]["url"].endswith("/sessions/1f0e9c2a-7b3d-4e5f-8a9b-0c1d2e3f4a5b")
+
+    def test_filename_header_is_neutralized(self):
+        client, t = self._client([_resp(201, {})])
+        client.upload_capture("sess-1", "iwr6843", 1, b"data", filename="evil\r\nX-Injected: 1")
+        header = t.calls[0]["headers"]["X-Capture-Filename"]
+        assert "\r" not in header and "\n" not in header

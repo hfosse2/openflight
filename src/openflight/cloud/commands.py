@@ -87,6 +87,20 @@ def _describe_dry_run(filename: str, session_id: str, result: filtering.FilterRe
             out(f"  skip  {missing:>5} capture file(s) not on disk")
 
 
+def _within_log_dir(log_dir: Path, candidate: Path) -> bool:
+    """True when ``candidate`` resolves inside ``log_dir`` (path jail).
+
+    Capture paths come from ``.pushed`` markers; a corrupt or tampered
+    marker must not be able to make the uploader read (and upload) an
+    arbitrary file outside the spool directory.
+    """
+    try:
+        Path(candidate).resolve().relative_to(Path(log_dir).resolve())
+        return True
+    except (ValueError, OSError):
+        return False
+
+
 def _push_captures(log_dir: Path, client, summary: Dict[str, Any], out: OutFn):
     """Upload queued raw capture files for sessions the server already has.
 
@@ -111,6 +125,13 @@ def _push_captures(log_dir: Path, client, summary: Dict[str, Any], out: OutFn):
                     f"{path.name}: shot {capture['shot_number']} capture missing on disk — skipped."
                 )
                 continue
+            if not _within_log_dir(log_dir, capture_path):
+                parked.append(dict(capture, reason="outside_log_dir"))
+                out(
+                    f"{path.name}: shot {capture['shot_number']} capture path outside the log "
+                    "dir — skipped."
+                )
+                continue
             try:
                 upload = client.upload_capture(
                     session_id,
@@ -119,6 +140,15 @@ def _push_captures(log_dir: Path, client, summary: Dict[str, Any], out: OutFn):
                     capture_path.read_bytes(),
                     filename=capture_path.name,
                 )
+            except ValueError as exc:
+                # Corrupt marker (unsafe id/kind/shot number): retrying can
+                # never succeed, so park instead of churning.
+                parked.append(dict(capture, reason="invalid_capture_id"))
+                out(
+                    f"{path.name}: shot {capture['shot_number']} capture id unusable "
+                    f"({exc}) — parked."
+                )
+                continue
             except CloudNetworkError as exc:
                 out(f"{path.name}: network error uploading captures ({exc}); will retry later.")
                 summary["offline"] = True
@@ -286,6 +316,17 @@ def cmd_push(
 
         try:
             upload = client.upload_session(session_id, body)
+        except ValueError as exc:
+            # Corrupt manifest id: no retry can fix it. Park with a reason.
+            spool.mark_parked(
+                path,
+                reason="invalid_session_id",
+                attempts=spool.read_attempts(path),
+                last_error=str(exc),
+            )
+            summary["parked"] += 1
+            out(f"{path.name}: unusable session id ({exc}) — parked.")
+            continue
         except CloudNetworkError as exc:
             out(f"{path.name}: network error ({exc}); will retry later.")
             summary["offline"] = True
