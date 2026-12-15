@@ -5,6 +5,7 @@ import json
 import logging
 import sys
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -464,6 +465,71 @@ class TestShutdownCleanup:
         server_module._shutdown_process_after_delay(delay_s=0)
 
         assert exit_codes == []
+
+    def test_shutdown_drains_finalization_before_cleanup_and_exits_cleanly(self, monkeypatch):
+        """Data safety: in-flight shots are logged before the session file closes."""
+        events = []
+        monkeypatch.setattr(
+            server_module,
+            "_wait_for_shot_finalization_drain",
+            lambda timeout_s=5.0: events.append("drain") or True,
+        )
+        monkeypatch.setattr(
+            server_module,
+            "_cleanup_hardware_for_shutdown",
+            lambda: events.append("cleanup") or True,
+        )
+        monkeypatch.setattr(server_module.logging, "shutdown", lambda: events.append("logflush"))
+        exit_codes = []
+        monkeypatch.setattr(server_module.os, "_exit", exit_codes.append)
+
+        server_module._shutdown_process_after_delay(delay_s=0)
+
+        assert events == ["drain", "cleanup", "logflush"]
+        assert exit_codes == [0]
+
+    def test_shutdown_continues_when_drain_times_out(self, monkeypatch, caplog):
+        """A wedged finalizer delays shutdown but must not block it forever."""
+        monkeypatch.setattr(
+            server_module, "_wait_for_shot_finalization_drain", lambda timeout_s=5.0: False
+        )
+        monkeypatch.setattr(server_module, "_cleanup_hardware_for_shutdown", lambda: True)
+        monkeypatch.setattr(server_module.logging, "shutdown", lambda: None)
+        exit_codes = []
+        monkeypatch.setattr(server_module.os, "_exit", exit_codes.append)
+
+        with caplog.at_level("WARNING", logger="openflight.server"):
+            server_module._shutdown_process_after_delay(delay_s=0)
+
+        assert "still busy" in caplog.text
+        assert exit_codes == [0]
+
+    def test_wedged_cleanup_watchdog_forces_distinct_exit_code(self, monkeypatch):
+        """A cleanup step that never returns must not hang the kiosk."""
+        exit_codes = []
+        release = threading.Event()
+        monkeypatch.setattr(
+            server_module, "_wait_for_shot_finalization_drain", lambda timeout_s=5.0: True
+        )
+        monkeypatch.setattr(server_module, "_SHUTDOWN_HARD_TIMEOUT_S", 0.05)
+        monkeypatch.setattr(
+            server_module, "_cleanup_hardware_for_shutdown", lambda: release.wait(2.0) or True
+        )
+        monkeypatch.setattr(server_module.logging, "shutdown", lambda: None)
+        monkeypatch.setattr(server_module.os, "_exit", exit_codes.append)
+
+        worker = threading.Thread(
+            target=server_module._shutdown_process_after_delay, args=(0,), daemon=True
+        )
+        worker.start()
+        deadline = time.time() + 2.0
+        while time.time() < deadline and not exit_codes:
+            time.sleep(0.02)
+        # The watchdog fired while cleanup was still wedged: forced exit,
+        # distinct code, before any clean-exit could be recorded.
+        assert exit_codes[:1] == [1]
+        release.set()
+        worker.join(timeout=2.0)
 
 
 def test_shot_processing_status_is_forwarded_to_ui(monkeypatch):
