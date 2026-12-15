@@ -8,6 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Camera metrics explain themselves.** Every camera-assisted metric
+  stays experimental and quality-gated; the production path (OPS243 +
+  IWR6843) is unchanged. The DebugPanel now shows why a camera metric
+  was withheld (29 localized decline codes, unknown codes verbatim); a
+  validation harness pairs a session with a TrackMan export and reports
+  RMSE/bias/tolerance per metric; shots carry camera-vs-radar
+  cross-check codes and the clubhead/OPS speed ratio; and a spin-axis
+  proxy reads post-launch curvature from the image-plane track.
 - **Graceful shutdown: drain, flush, watchdog backstop.** Shutdown now
   waits (bounded) for the shot finalizer to quiesce, so every detected
   shot is logged before the session file closes; logging handlers are
