@@ -51,6 +51,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   [OPS243 internal trigger and firmware updates](reference/ops243-firmware-history.md).
 
 ### Changed
+- **One stalled simulator can no longer block the others.** Each sim
+  connector now owns a bounded send queue and a daemon sender thread,
+  so the shot pipeline never writes to a laggy or remote sim socket on
+  its own thread. A degraded sim shows a shot-number gap instead of
+  freezing fan-out to every other sim.
 - **CI enforces the ruff formatting gate.** A new workflow runs
   `ruff check` and `ruff format --check` on `src/openflight/` (pinned to
   the ruff version in `uv.lock`), and the source tree is formatted to
