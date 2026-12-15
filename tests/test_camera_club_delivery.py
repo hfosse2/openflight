@@ -734,6 +734,7 @@ def _synthetic_capture(
     moving at ``club_velocity_px`` per frame toward the ball; the ball
     disappears after ``impact_frame``.
     """
+    cv2 = pytest.importorskip("cv2")
     rng = np.random.default_rng(7)
     frames = np.full((n_frames, HEIGHT, WIDTH), scene_level, dtype=np.uint8)
     frames += rng.integers(0, 8, size=frames.shape, dtype=np.uint8)
@@ -758,8 +759,6 @@ def _synthetic_capture(
         if abs(head_x - BALL_XY[0]) < 8 and abs(head_y - BALL_XY[1]) < 8 and idx <= impact_frame:
             continue  # don't overdraw the ball pre-impact
         # shaft: connected bright line from the head up-left; head: small blob
-        import cv2
-
         cv2.line(
             frames[idx],
             (int(round(head_x)), int(round(head_y))),
@@ -834,11 +833,14 @@ class TestTraceEstimation:
         assert result.trace_deg is None
 
     def test_rejects_malformed_input(self):
+        # estimate_delivery_trace imports cv2 up front, so the call needs it
+        # even though the malformed-input validation path itself is pure numpy.
+        pytest.importorskip("cv2")
         result = estimate_delivery_trace(np.zeros((5, 4, 4), dtype=np.uint8), np.arange(5))
         assert result.status == "error"
 
     def test_320x200_capture_prefers_bright_ball_over_dark_background_blob(self):
-        import cv2
+        cv2 = pytest.importorskip("cv2")
 
         frames = np.full((20, 200, 320), 70, dtype=np.uint8)
         frames[:, :20, :] = 165
@@ -853,7 +855,7 @@ class TestTraceEstimation:
         assert ball.diameter_px == pytest.approx(12.0, abs=2.0)
 
     def test_320x200_capture_produces_impact_trace(self):
-        import cv2
+        cv2 = pytest.importorskip("cv2")
 
         frames = np.full((99, 200, 320), 70, dtype=np.uint8)
         frames += np.random.default_rng(7).integers(0, 8, size=frames.shape, dtype=np.uint8)
