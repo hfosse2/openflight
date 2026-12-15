@@ -256,4 +256,41 @@ describe('handleShotMessage payload validation', () => {
     expect(() => handleShotUpdate({} as ShotUpdateMessage)).not.toThrow();
     expect(useShotStore.getState().shots).toEqual([ballShot]);
   });
+
+  it('scores the shot against an active drill', async () => {
+    vi.stubGlobal('window', {} as Window & typeof globalThis);
+
+    const { handleShotMessage } = await import('./handleShotMessage');
+    const { useShotStore } = await import('../stores/useShotStore');
+    const { useDrillStore } = await import('../stores/useDrillStore');
+    useShotStore.setState({ latestShot: null, shots: [], shotProcessingPhase: null });
+    useDrillStore.setState({
+      drill: { club: '7-iron', targetShots: 3, carryMinYd: 140, carryMaxYd: 155 },
+      results: [],
+    });
+
+    handleShotMessage({
+      shot: {
+        mode: 'rolling-buffer',
+        ball_speed_mph: 95,
+        club: '7-iron',
+        estimated_carry_yards: 148,
+        timestamp: '2026-08-23T12:00:00Z',
+      } as Shot,
+      stats: {
+        shot_count: 1,
+        avg_ball_speed: 95,
+        max_ball_speed: 95,
+        min_ball_speed: 95,
+        avg_club_speed: null,
+        avg_smash_factor: null,
+        avg_carry_est: 0,
+      },
+    });
+
+    const { results } = useDrillStore.getState();
+    expect(results).toHaveLength(1);
+    expect(results[0].hit).toBe(true);
+    expect(results[0].carryYd).toBe(148);
+  });
 });
