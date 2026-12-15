@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Read-only data API reference.** A new reference page documents
+  the SSE shot stream, the camera and status endpoints, and their
+  payloads, so integrations have a stable contract to build against.
+  The session-log page gains the `drill_complete` entry type.
 - **Inline camera replay beside the shot row.** The Shots panel's ▶
   plays the high-speed capture embedded in the row itself (native
   controls, autoplay muted, mirror support, retry) instead of opening
