@@ -25,6 +25,16 @@ export interface SimShotInfo {
   provenance: Record<string, 'measured' | 'estimated'>;
 }
 
+/**
+ * Simulator player report (GSPro OpenConnect code 201): handedness and club.
+ * `handed` is null when the sim sent the update without a Handed field.
+ */
+export interface SimPlayer {
+  target: string;
+  handed: 'LH' | 'RH' | null;
+  club: string;
+}
+
 export interface SwingSpeedEvent {
   peak_speed_mph: number;
   timestamp: string;

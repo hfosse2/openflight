@@ -95,11 +95,19 @@ requirements and setup specific to GSPro.
 | `BallData.CarryDistance` | OpenFlight's carry estimate |
 | `ClubData.Speed` / `Path` | measured if available (`ContainsClubData` set accordingly) |
 
-## Club selection
+## Club and player state
 
 When you change clubs in GSPro, it sends a player update (code 201). OpenFlight
 applies it: the current club used for shot tagging and the carry/spin model
 follows GSPro. Putts (`PT`) are out of scope and ignored.
+
+The same update carries the player's handedness. OpenFlight broadcasts it as
+`sim_player` (and logs it), and the kiosk shows an **LH** badge next to the
+club in the panel header when GSPro reports a left-handed player — a kiosk
+that loads mid-session receives the current state in its connect snapshot, so
+the badge is there before the next swing. Handedness changes no physics: the
+radar measures signed side spin, so a left-handed shot is already modelled
+correctly; the badge is there so the person at the screen knows the rig knows.
 
 ## Troubleshooting
 

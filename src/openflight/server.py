@@ -185,6 +185,11 @@ sim_connectors: List = []
 # *seconds* (see initial_shot_counter): epoch millis overflow GSPro's 32-bit
 # ShotNumber field and every shot comes back 501 "Bad format".
 sim_player_state = SimPlayerState(shot_counter=initial_shot_counter())
+# Connector that last reported a player update (handedness/club). The state
+# itself is global, but the connect-time snapshot replays the event under the
+# target that produced it, so the kiosk can attribute it like every other sim
+# event. None until the first update arrives.
+_sim_player_target: Optional[str] = None
 
 # Optional Bluetooth Low Energy publisher for the iOS app.
 ble_publisher = None
@@ -2198,6 +2203,11 @@ def _emit_sim_snapshot(to: str | None = None) -> None:
     on connect guarantees a button for every enabled connector (sim_connectors
     holds only the enabled ones) carrying its live state.
 
+    The same reasoning applies to the player state: handedness and club arrive
+    as ``sim_player`` events only when a sim reports them, so a client that
+    connects mid-session would otherwise never learn the player is left-handed.
+    The replay carries the state under the connector that last reported it.
+
     ``to`` is one client's Socket.IO session id; without it every client gets
     the snapshot.
     """
@@ -2209,6 +2219,16 @@ def _emit_sim_snapshot(to: str | None = None) -> None:
                 "state": connector.state.value,
                 "host": connector.host,
                 "port": connector.port,
+            },
+            to=to,
+        )
+    if _sim_player_target is not None:
+        socketio.emit(
+            "sim_player",
+            {
+                "target": _sim_player_target,
+                "handed": sim_player_state.handed,
+                "club": sim_player_state.club.value,
             },
             to=to,
         )
@@ -2855,8 +2875,9 @@ def _sim_on_status(target: str, event) -> None:
 
 def _sim_on_inbound(target: str, event) -> None:
     """Apply an inbound simulator event (player/club update, error, ack)."""
-    global active_club  # pylint: disable=global-statement
+    global active_club, _sim_player_target  # pylint: disable=global-statement
     if isinstance(event, PlayerUpdate):
+        _sim_player_target = target
         sim_player_state.apply(event)
         club_value = sim_player_state.club.value
         logger.info("[sim] ← %s player update: club=%s", target, club_value)

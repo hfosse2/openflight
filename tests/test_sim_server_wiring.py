@@ -3,6 +3,7 @@
 Exercises server._forward_shot_to_simulators and server._sim_on_inbound with
 fake connectors so no sockets or hardware are needed.
 """
+
 from datetime import datetime
 
 import pytest
@@ -24,11 +25,13 @@ def server(monkeypatch):
     # Reset shared state between tests
     srv.sim_connectors = []
     srv.sim_player_state = srv.SimPlayerState()
+    srv._sim_player_target = None
     yield srv
     # Don't leak fake connectors / player state into other test modules
     # (server.on_shot_detected reads these globals).
     srv.sim_connectors = []
     srv.sim_player_state = srv.SimPlayerState()
+    srv._sim_player_target = None
 
 
 class _FakeConnector:
@@ -49,8 +52,12 @@ class _FakeConnector:
 
 
 def _shot():
-    return Shot(ball_speed_mph=140.0, timestamp=datetime(2026, 6, 13, 12, 0, 0),
-                club=ClubType.DRIVER, launch_angle_vertical=12.0)
+    return Shot(
+        ball_speed_mph=140.0,
+        timestamp=datetime(2026, 6, 13, 12, 0, 0),
+        club=ClubType.DRIVER,
+        launch_angle_vertical=12.0,
+    )
 
 
 def test_forward_fans_out_to_connected_only(server):
@@ -88,8 +95,7 @@ def test_forward_noop_when_no_connector_connected(server):
 
 def test_forward_drops_shot_without_ball_speed(server):
     server.sim_connectors = [_FakeConnector("gspro")]
-    bad = Shot(ball_speed_mph=0.0, timestamp=datetime(2026, 6, 13, 12, 0, 0),
-               club=ClubType.DRIVER)
+    bad = Shot(ball_speed_mph=0.0, timestamp=datetime(2026, 6, 13, 12, 0, 0), club=ClubType.DRIVER)
     server._forward_shot_to_simulators(bad)
     dropped = [a_ for a_, k in server._emitted if a_[0] == "sim_shot_dropped"]
     assert len(dropped) == 1
@@ -109,10 +115,52 @@ def test_inbound_player_update_sets_state_and_monitor(server, monkeypatch):
     assert players and players[0][1]["club"] == ClubType.IRON_7.value
 
 
+def test_emit_sim_snapshot_replays_player_state(server):
+    # A client that connects mid-session must still learn the player is
+    # left-handed: the connect snapshot replays sim_player under the connector
+    # that last reported it.
+    server._sim_on_inbound("gspro", PlayerUpdate(handed="LH", club=ClubType.IRON_7))
+    server._emitted.clear()
+
+    server._emit_sim_snapshot(to="client-sid")
+
+    players = [a_ for a_, k in server._emitted if a_[0] == "sim_player"]
+    assert len(players) == 1
+    assert players[0][1] == {
+        "target": "gspro",
+        "handed": "LH",
+        "club": ClubType.IRON_7.value,
+    }
+
+
+def test_emit_sim_snapshot_skips_player_state_before_first_update(server):
+    # No player update yet → nothing to replay (the default RH state was never
+    # reported by a sim, so emitting it would invent an event).
+    server.sim_connectors = [_FakeConnector("gspro")]
+
+    server._emit_sim_snapshot()
+
+    assert not any(a_[0] == "sim_player" for a_, k in server._emitted)
+
+
+def test_emit_sim_snapshot_replays_the_latest_player_update(server):
+    server._sim_on_inbound("gspro", PlayerUpdate(handed="RH", club=ClubType.DRIVER))
+    server._sim_on_inbound("opengolfsim", PlayerUpdate(handed="LH", club=ClubType.IRON_7))
+    server._emitted.clear()
+
+    server._emit_sim_snapshot()
+
+    players = [a_ for a_, k in server._emitted if a_[0] == "sim_player"]
+    assert len(players) == 1
+    assert players[0][1]["target"] == "opengolfsim"
+    assert players[0][1]["handed"] == "LH"
+
+
 def test_inbound_error_emits_status(server):
     server._sim_on_inbound("opengolfsim", SimError(message="boom"))
-    errs = [a_ for a_, k in server._emitted
-            if a_[0] == "sim_status" and a_[1].get("state") == "error"]
+    errs = [
+        a_ for a_, k in server._emitted if a_[0] == "sim_status" and a_[1].get("state") == "error"
+    ]
     assert errs and errs[0][1]["message"] == "boom"
 
 
@@ -148,8 +196,9 @@ def test_status_connected_logged_always(server, caplog):
     with caplog.at_level("INFO", logger="openflight.server"):
         server._sim_on_status(
             "gspro",
-            StatusEvent(state=ConnectionState.CONNECTED, target="gspro",
-                        host="127.0.0.1", port=921),
+            StatusEvent(
+                state=ConnectionState.CONNECTED, target="gspro", host="127.0.0.1", port=921
+            ),
         )
     assert "gspro connected" in caplog.text
 
@@ -187,9 +236,7 @@ def test_emit_sim_snapshot_sends_status_for_every_connector(server):
 
     server._emit_sim_snapshot()
 
-    by_target = {
-        a_[1]["target"]: a_[1] for a_, _k in server._emitted if a_[0] == "sim_status"
-    }
+    by_target = {a_[1]["target"]: a_[1] for a_, _k in server._emitted if a_[0] == "sim_status"}
     assert set(by_target) == {"gspro", "opengolfsim"}
     assert by_target["gspro"]["state"] == "connected"
     assert by_target["opengolfsim"]["state"] == "reconnecting"

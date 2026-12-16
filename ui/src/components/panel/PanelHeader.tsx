@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useDebugStore } from '../../stores/useDebugStore';
 import { useLaunchDaddyStore } from '../../stores/useLaunchDaddyStore';
-import { useSystemStore } from '../../stores/useSystemStore';
+import { handednessFromSimPlayers, useSystemStore } from '../../stores/useSystemStore';
 import { useI18n } from '../../i18n/useI18n';
 import { StatusMenu } from './StatusMenu';
 
@@ -22,6 +22,12 @@ interface PanelHeaderProps {
   /** OPS243 link from `trigger_status`. Omit to read `useDebugStore`. */
   radarConnected?: boolean;
   /**
+   * Handedness the simulator reported for the player. Omit to read
+   * `useSystemStore` (the `sim_player` reports). Only `LH` renders a chip —
+   * right-handed is the assumed default and stays silent.
+   */
+  handed?: 'LH' | 'RH' | null;
+  /**
    * Force the status menu open or closed. Omit to toggle from the LED + title
    * tap (the path the kiosk uses).
    */
@@ -32,11 +38,21 @@ interface PanelHeaderProps {
  * Hairline divider plus muted identity text. Used for the profile/status
  * subtitle and the active club so both stay visually in the same row.
  */
-function IdentityPart({ children, className }: { children: ReactNode; className: string }) {
+function IdentityPart({
+  children,
+  className,
+  ariaLabel,
+}: {
+  children: ReactNode;
+  className: string;
+  ariaLabel?: string;
+}) {
   return (
     <>
       <span className="panel-header__divider" aria-hidden="true" />
-      <span className={className}>{children}</span>
+      <span className={className} aria-label={ariaLabel}>
+        {children}
+      </span>
     </>
   );
 }
@@ -53,16 +69,19 @@ export function PanelHeader({
   actions,
   connected: connectedProp,
   radarConnected: radarConnectedProp,
+  handed: handedProp,
   statusMenuOpen: statusMenuOpenProp,
 }: PanelHeaderProps) {
   const { t } = useI18n();
   const storeConnected = useSystemStore((state) => state.connected);
+  const storeSimPlayers = useSystemStore((state) => state.simPlayers);
   const storeRadarConnected = useDebugStore((state) => state.triggerStatus.radar_connected);
   const handleSecretTap = useLaunchDaddyStore((state) => state.handleSecretTap);
   const [internalOpen, setInternalOpen] = useState(false);
 
   const connected = connectedProp ?? storeConnected;
   const radarConnected = radarConnectedProp ?? storeRadarConnected;
+  const handed = handedProp ?? handednessFromSimPlayers(storeSimPlayers);
   const menuOpen = statusMenuOpenProp ?? internalOpen;
   const status = connected ? 'connected' : 'disconnected';
   const statusLabel = connected ? t('header.serverConnected') : t('header.serverDisconnected');
@@ -90,6 +109,11 @@ export function PanelHeader({
         </button>
         {subtitle ? <IdentityPart className="panel-header__subtitle">{subtitle}</IdentityPart> : null}
         {club ? <IdentityPart className="panel-header__club">{club}</IdentityPart> : null}
+        {handed === 'LH' ? (
+          <IdentityPart className="panel-header__handed" ariaLabel={t('header.leftHanded')}>
+            LH
+          </IdentityPart>
+        ) : null}
       </div>
       {actions ? <div className="panel-header__actions">{actions}</div> : null}
       {menuOpen ? (

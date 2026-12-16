@@ -11,7 +11,7 @@ import {
   type TriggerDiagnosticUpdate,
   type TriggerStatus,
 } from '../types/shot';
-import type { DebugReading, RadarConfig, DebugShotLog, SimShotInfo, SimStatus } from '../types/socket';
+import type { DebugReading, RadarConfig, DebugShotLog, SimShotInfo, SimPlayer, SimStatus } from '../types/socket';
 import type { PowerStatus } from '../types/power';
 import { getServerOrigin } from '../utils/serverOrigin';
 import { handleShotMessage, handleShotUpdate, type ShotMessage, type ShotUpdateMessage } from './handleShotMessage';
@@ -94,6 +94,13 @@ class SocketService {
 
     this.socket.on('sim_status', (data: SimStatus) => {
       useSystemStore.getState().setSimStatus(data);
+    });
+
+    // Player reports (handedness/club). The server replays the current state
+    // to every connecting client in its connect snapshot, so a kiosk that
+    // loads mid-session still learns the player is left-handed.
+    this.socket.on('sim_player', (data: SimPlayer) => {
+      useSystemStore.getState().setSimPlayer(data);
     });
 
     this.socket.on('power_status', (data: PowerStatus) => {

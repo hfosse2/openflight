@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Left-handed badge from the simulator's player report.** GSPro (and any
+  OpenConnect sim) sends handedness with its player updates; the kiosk now
+  consumes it: the server replays the current `sim_player` state in the
+  connect snapshot, the UI store keeps per-target reports, and the panel
+  header shows an **LH** chip next to the club when a sim reports a
+  left-handed player. Handedness changes no physics — the radar measures
+  signed side spin — it just tells the person at the screen the rig knows.
 - **What-if ballistics sandbox and session coach — now in the kiosk too.**
   Two hardware-free analysis tools in `scripts/analysis/`: `shot_whatif.py`
   re-simulates a shot (from a session log or hand-typed launch conditions)

@@ -18,6 +18,7 @@ export const en = {
   'header.radar': 'Radar',
   'header.connected': 'Connected',
   'header.disconnected': 'Disconnected',
+  'header.leftHanded': 'Left-handed',
 
   'live.ready': 'Ready',
   'live.readyDetail': 'Start a shot or swing speed session',

@@ -27,6 +27,28 @@ describe('PanelHeader', () => {
     expect(html.match(/panel-header__divider/g)).toHaveLength(2);
   });
 
+  it('shows an LH badge when the sim reports a left-handed player', () => {
+    const html = renderToString(<PanelHeader title="Live" club="Driver" handed="LH" />);
+
+    expect(html).toContain('panel-header__handed');
+    expect(html).toContain('>LH<');
+    expect(html).toContain('aria-label="Left-handed"');
+  });
+
+  it('stays silent for right-handed or unreported handedness', () => {
+    const rightHanded = renderToString(<PanelHeader title="Live" club="Driver" handed="RH" />);
+    expect(rightHanded).not.toContain('panel-header__handed');
+
+    const unreported = renderToString(<PanelHeader title="Live" club="Driver" />);
+    expect(unreported).not.toContain('panel-header__handed');
+  });
+
+  it('does not add a divider for the badge when there is no handedness', () => {
+    const html = renderToString(<PanelHeader title="Live" subtitle="James" club="DR" handed="RH" />);
+
+    expect(html.match(/panel-header__divider/g)).toHaveLength(2);
+  });
+
   it('keeps the status menu closed until the LED and title are opened', () => {
     const html = renderToString(<PanelHeader title="Live" connected />);
 

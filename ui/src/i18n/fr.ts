@@ -20,6 +20,7 @@ export const fr: Messages = {
   'header.radar': 'Radar',
   'header.connected': 'Connecté',
   'header.disconnected': 'Déconnecté',
+  'header.leftHanded': 'Joueur gaucher',
 
   'live.ready': 'Prêt',
   'live.readyDetail': 'Lancez un coup ou une session de vitesse de swing',
