@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **The simulator now receives each shot before the session log and the UI
+  publish.** With a simulator connected, GSPro is the primary display, and
+  the forward only needs the ballistics — which are committed first anyway.
+  The forward is guarded so a sim-side failure can never skip the log or the
+  publish, and it still receives the fully enriched shot (camera/IWR data
+  included); this is a pure reordering of publication, not of data.
+
 ### Added
 - **Left-handed badge from the simulator's player report.** GSPro (and any
   OpenConnect sim) sends handedness with its player updates; the kiosk now

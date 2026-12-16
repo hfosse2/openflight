@@ -1638,9 +1638,7 @@ class TestShotToDict:
         )
         shot = Shot(ball_speed_mph=110.0, timestamp=datetime.now())
 
-        server_module._fuse_camera_ball_flight(
-            shot, SimpleNamespace(valid=True, path=tmp_path)
-        )
+        server_module._fuse_camera_ball_flight(shot, SimpleNamespace(valid=True, path=tmp_path))
 
         # Camera-size depth means the angle radar supplied no range evidence:
         # the fusion must say so, not hide it behind a plausible number.
@@ -1683,9 +1681,7 @@ class TestShotToDict:
         )
         shot = Shot(ball_speed_mph=110.0, timestamp=datetime.now(), club_speed_mph=90.0)
 
-        server_module._fuse_camera_club_delivery(
-            shot, SimpleNamespace(valid=True, path=tmp_path)
-        )
+        server_module._fuse_camera_club_delivery(shot, SimpleNamespace(valid=True, path=tmp_path))
 
         # The estimator already gates on this ratio; persisting it makes the
         # camera-vs-OPS cross-check auditable after the fact.
@@ -1738,9 +1734,7 @@ class TestShotToDict:
         )
         shot = Shot(ball_speed_mph=110.0, timestamp=datetime.now())
 
-        server_module._fuse_camera_ball_flight(
-            shot, SimpleNamespace(valid=True, path=tmp_path)
-        )
+        server_module._fuse_camera_ball_flight(shot, SimpleNamespace(valid=True, path=tmp_path))
 
         assert shot.experimental_camera_spin_axis_status == "accepted_experimental"
         assert shot.experimental_camera_spin_axis_direction == "right"
@@ -1786,9 +1780,7 @@ class TestShotToDict:
         )
         shot = Shot(ball_speed_mph=110.0, timestamp=datetime.now())
 
-        server_module._fuse_camera_ball_flight(
-            shot, SimpleNamespace(valid=True, path=tmp_path)
-        )
+        server_module._fuse_camera_ball_flight(shot, SimpleNamespace(valid=True, path=tmp_path))
 
         # The proxy is a side signal: its failure parks with a reason and the
         # horizontal fusion result stands.
@@ -5338,6 +5330,104 @@ class TestHardwareTriggerPlumbing:
             )
 
 
+class TestSimForwardOrdering:
+    """The simulator forward must not queue behind logging and publishing.
+
+    With a simulator connected, GSPro is the primary display: the forward runs
+    as soon as the ballistics are committed, and a sim-side failure can never
+    skip the session log or the UI publish.
+    """
+
+    @pytest.fixture
+    def emitted(self, monkeypatch):
+        server_module._reset_shot_sequence()
+        monkeypatch.setattr(server_module, "monitor", None)
+        monkeypatch.setattr(server_module, "kld7_vertical", None)
+        monkeypatch.setattr(server_module, "kld7_horizontal", None)
+        monkeypatch.setattr(server_module, "camera_capture_runtime", None)
+        monkeypatch.setattr(server_module, "ball_speed_correction_enabled", False)
+        monkeypatch.setattr(server_module, "calculated_spin_enabled", False)
+        monkeypatch.setattr(server_module, "debug_mode", False)
+        monkeypatch.setattr(server_module, "sim_connectors", [])
+        events = []
+        monkeypatch.setattr(server_module.socketio, "emit", lambda *a, **k: events.append(a))
+        yield events
+
+    @staticmethod
+    def _shot() -> Shot:
+        shot = Shot(
+            ball_speed_mph=150.0,
+            club=ClubType.DRIVER,
+            timestamp=datetime(2026, 12, 16, 12, 0, 0),
+            mode="rolling-buffer",
+        )
+        shot.impact_timestamp = 100.0
+        return shot
+
+    def test_forward_runs_before_session_logging(self, monkeypatch, emitted):
+        calls = []
+        monkeypatch.setattr(
+            server_module,
+            "_forward_shot_to_simulators",
+            lambda _shot: calls.append("forward"),
+        )
+
+        class _FakeLogger:
+            def log_shot(self, **kwargs):
+                calls.append("log_shot")
+
+        monkeypatch.setattr(server_module, "get_session_logger", lambda: _FakeLogger())
+
+        server_module._finalize_shot_detected(self._shot(), emit_event="shot")
+
+        assert calls == ["forward", "log_shot"]
+
+    def test_forward_receives_the_enriched_shot(self, monkeypatch, emitted):
+        # The invariant the reordering must never break: the simulator gets
+        # the shot *after* enrichment, with everything enrichment added.
+        forwarded = []
+        monkeypatch.setattr(
+            server_module,
+            "_forward_shot_to_simulators",
+            lambda shot: forwarded.append(shot),
+        )
+        monkeypatch.setattr(server_module, "get_session_logger", lambda: None)
+
+        shot = self._shot()
+        # What camera/IWR enrichment would have written onto the shot.
+        shot.launch_angle_vertical = 11.4
+        shot.launch_angle_vertical_source = "camera"
+        shot.experimental_camera_horizontal_deg = 1.7
+
+        server_module._finalize_shot_detected(shot, emit_event="shot")
+
+        assert forwarded == [shot]
+        assert forwarded[0].launch_angle_vertical == 11.4
+        assert forwarded[0].experimental_camera_horizontal_deg == 1.7
+
+    def test_forward_failure_cannot_skip_logging_or_emit(self, monkeypatch, emitted):
+        calls = []
+
+        def _boom(_shot):
+            calls.append("forward")
+            raise RuntimeError("sim transport exploded")
+
+        monkeypatch.setattr(server_module, "_forward_shot_to_simulators", _boom)
+
+        class _FakeLogger:
+            def log_shot(self, **kwargs):
+                calls.append("log_shot")
+
+        monkeypatch.setattr(server_module, "get_session_logger", lambda: _FakeLogger())
+
+        server_module._finalize_shot_detected(self._shot(), emit_event="shot")
+
+        # The guarded forward still ran first, and neither the log nor the
+        # publish was skipped because of it.
+        assert calls == ["forward", "log_shot"]
+        assert any(entry and entry[0] == "shot" for entry in emitted)
+
+
 class TestBallisticCarryPrecedence:
     """Finalization is the single writer of carry_spin_adjusted.
 
@@ -5761,7 +5851,9 @@ class TestDrillComplete:
             assert result[1] == 400
 
     def test_result_count_must_match_target(self, monkeypatch):
-        result, _ = self._run(monkeypatch, self._payload(results=[{"timestamp": "a", "carryYd": 148.0, "hit": True}]))
+        result, _ = self._run(
+            monkeypatch, self._payload(results=[{"timestamp": "a", "carryYd": 148.0, "hit": True}])
+        )
         assert result[1] == 400
 
     def test_non_dict_payload_is_rejected(self, monkeypatch):

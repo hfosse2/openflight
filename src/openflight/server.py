@@ -2760,9 +2760,11 @@ def on_shot_processing(state: str) -> None:
 def _forward_shot_to_simulators(shot: Shot) -> None:
     """Resolve a shot once and fan it out to every connected simulator.
 
-    The shot pipeline is untouched: this is called after the UI emit and never
-    raises into it. A shot number is only allocated when at least one connector
-    is connected, so the sequence doesn't drift while sims are offline.
+    The shot pipeline is untouched: this runs before the session log and the
+    UI publish (the simulator is the primary display when one is connected)
+    and never raises into it — the caller guards the whole call anyway. A shot
+    number is only allocated when at least one connector is connected, so the
+    sequence doesn't drift while sims are offline.
     """
     if not any(c.is_connected() for c in sim_connectors):
         return
@@ -4019,6 +4021,15 @@ def _finalize_shot_detected(
             "%.0f" % (shot.spin_peak_freq_hz * 60) if shot.spin_peak_freq_hz is not None else "N/A",
         )
 
+    # Forward to simulator connectors before logging and publishing: with a
+    # simulator connected, GSPro is the primary display, and the forward only
+    # needs the ballistics committed above. Guarded so a sim-side failure can
+    # never skip the session log or the UI publish that follow.
+    try:
+        _forward_shot_to_simulators(shot)
+    except Exception:  # pylint: disable=broad-except
+        logger.exception("[SERVER] Simulator forward failed")
+
     # Log shot with all data (radar + spin + camera) in one entry
     try:
         session_log = get_session_logger()
@@ -4081,9 +4092,6 @@ def _finalize_shot_detected(
             final=True,
             enrichment=_final_phone_enrichment(emit_event, enrichment),
         )
-
-    # Forward to simulator connectors (optional)
-    _forward_shot_to_simulators(shot)
 
     # Debug logging (optional)
     if debug_mode:
