@@ -9,7 +9,7 @@ stand behind is worse than one that shows no number, so every field that
 flows to the simulator is either **measured and verified**, **labeled and
 estimated**, or **omitted** — never guessed.
 
-This document covers the two phases that make the difference between "the
+This document covers the phases that make the difference between "the
 hardware measures it" and "we can prove it":
 
 1. **Phase 0 — calibration & setup hygiene**: the preconditions for trusting
@@ -18,6 +18,9 @@ hardware measures it" and "we can prove it":
    the camera agree on the club quantities, which is the evidence gate for
    promoting experimental fields (spin axis, `ClubData.Path`,
    `ClubData.AngleOfAttack`) to simulator-bound measurements.
+3. **The permanent-install loop**: with the rig installed in the garage and
+   SkyTrak as the play source, every round of golf is also a data-collection
+   session — how the logs flow, where they are stored, and how to review.
 
 External accuracy (ball speed, spin, launch vs a commercial reference) is a
 separate pipeline: see [SkyTrak / OpenSkyPlus
@@ -50,6 +53,108 @@ precondition.
 - [ ] **Session discipline.** One normalized club per pairing window; the
       harness groups by normalized club and a mixed-club session dilutes
       per-club evidence.
+
+## The permanent-install loop (garage rig, SkyTrak as play source)
+
+The rig is installed permanently in the garage simulator: SkyTrak (via
+OpenSkyPlus) feeds GSPro while you play, and OpenFlight runs alongside in
+**learning mode** — capturing and logging every shot but never forwarding
+to the simulator (no sim connector is configured, so nothing is sent and no
+shot numbers are allocated). Every round is also a data-collection session.
+
+### What runs where
+
+| Machine | Role | Data it produces |
+|---|---|---|
+| **Pi (the rig)** | Capture + processing + local session log (the source of truth). NVMe strongly recommended: ~23 MB of camera archive per shot is real, sustained writing | `~/openflight_sessions/session_*.jsonl` |
+| **Sim computer** | GSPro + OpenSkyPlus; SkyTrak is the play data source | `osp_shots.csv` (ShotLogFile) |
+| **Dev machine (the agent)** | Pulls both logs into one calibration store and runs both harnesses | `~/openflight_calibration/` |
+
+### Install-day additions (beyond the Phase 0 checklist)
+
+- [ ] **Static address for the Pi.** Set a static IP or reserved DHCP lease,
+      and verify it resolves from the dev machine (`ssh pi@<address>`).
+      Export it as `OPENFLIGHT_PI_HOST` on the dev machine so collection
+      needs no flags. mDNS hostnames are not enough — they did not resolve
+      across this network.
+- [ ] **NVMe boot verification** (if the hat is installed): flash the OS to
+      the NVMe, pull the SD card, reboot, confirm it still boots.
+- [ ] **Clocks.** Both machines NTP-synced. The SkyTrak harness reports the
+      median pairing delta, which doubles as the clock-skew estimate — a
+      large nonzero value means the clocks disagree, not that shots are
+      mispaired.
+- [ ] **Garage lighting check.** Play a few shots and confirm the camera
+      quality gate passes (`analysis_eligible`, brightness stats in the
+      capture summary). A dark garage fails the CV legs honestly, and the
+      harness will refuse to promote on data the camera never saw.
+- [ ] **Power.** The official 27 W supply — Pi 5 + NVMe + camera + radar
+      peripherals is a real budget.
+
+### Learning mode
+
+OpenFlight needs no special flag: simply **do not configure a sim
+connector**. The kiosk still shows shots, the session log still records
+everything (including the experimental IWR/camera fields), and nothing is
+forwarded to GSPro. SkyTrak remains the only data source the simulator
+sees, so golf quality never depends on the learning rig.
+
+### The calibration store
+
+```
+~/openflight_calibration/
+  sessions/
+    <epoch>/
+      session_*.jsonl   collected from the Pi
+      osp_shots.csv     collected from the sim computer
+      manifest.json     what was collected, from where, sha256 per file
+  reports/
+    <epoch>/
+      internal_report.json    cross-validation report
+      skytrak_report.json     external verification report
+      skytrak_pairs.json      paired shots (offset fitting input)
+      summary.txt             combined plain-language summary
+```
+
+**The epoch is the unit of evidence.** Any physical change to the rig —
+remount, recalibration, firmware update — starts a new epoch, and sessions
+are never pooled across epochs (a bias fitted to pre-recalibration data
+would poison every promotion). Default epoch name: the collection date;
+name them descriptively when a change happens (`2027-01-remount`).
+
+Raw logs are kept forever; reports are derived and regenerable.
+
+### Collecting (after a round, or whenever)
+
+```bash
+uv run python scripts/analysis/collect_calibration_logs.py --osp /path/to/osp_shots.csv
+```
+
+Pulls uncollected session logs from the Pi (ssh, BatchMode, fails fast when
+the rig is unreachable) and files the OSP CSV into today's epoch. Add
+`--epoch NAME` for a descriptive name, `--list` to see what is available
+and what is already collected. The USB-stick route works too:
+`--local-dir /mnt/usb/openflight_sessions` collects from a local directory
+instead of over ssh — the same path the tests use.
+
+The OSP CSV lives on the Windows sim computer; copy it over (share, USB,
+or however the network is set up) and pass it with `--osp`. Collection is
+idempotent: re-running skips what is already in the epoch and replaces the
+OSP entry (the CSV may have grown since the last collection).
+
+### Reviewing (one command)
+
+```bash
+uv run python scripts/analysis/run_calibration_review.py
+```
+
+Finds the newest epoch, runs **both** harnesses over its session log, and
+prints one combined summary: per-metric internal verdicts with per-club
+promotion eligibility, the external SkyTrak verdict with the clock-skew
+estimate, and an overall line. Without an OSP CSV it degrades gracefully to
+internal-only and says so. Exit codes: 0 no violations, 1 any violation,
+2 nothing to review.
+
+The review never modifies collected raw data.
 
 ## Phase 1 — the internal cross-validation harness
 

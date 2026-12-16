@@ -16,6 +16,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   included); this is a pure reordering of publication, not of data.
 
 ### Added
+- **Permanent-install calibration loop: collect + review tooling.**
+  `scripts/analysis/collect_calibration_logs.py` pulls session logs from the
+  rig over the LAN (BatchMode ssh, atomic transfers, sha256 manifest,
+  idempotent; USB-stick mode via `--local-dir`) and files them with the
+  OpenSkyPlus CSV into epoch folders under `~/openflight_calibration/`.
+  `scripts/analysis/run_calibration_review.py` runs both harnesses over the
+  newest epoch in one command and writes a combined summary — internal
+  cross-validation plus external SkyTrak verification, with per-club
+  promotion eligibility. The epoch is the unit of evidence: rig-configuration
+  changes start a new epoch and sessions are never pooled across them.
+  Runbook: `docs/development/gspro-data-quality.md` (install-day checklist,
+  learning-mode setup, store layout, workflows).
 - **Internal sensor cross-validation harness**
   (`scripts/analysis/validate_internal_sensors.py`). Reads existing session
   logs and measures whether the IWR6843 and the camera agree on club path,
