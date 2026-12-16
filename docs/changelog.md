@@ -16,6 +16,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   included); this is a pure reordering of publication, not of data.
 
 ### Added
+- **Internal sensor cross-validation harness**
+  (`scripts/analysis/validate_internal_sensors.py`). Reads existing session
+  logs and measures whether the IWR6843 and the camera agree on club path,
+  attack angle, horizontal launch, and spin-axis direction — the evidence
+  gate for promoting the experimental fields to GSPro-bound measurements.
+  Acceptance criteria are pre-registered frozen constants (n ≥ 30 per club,
+  |bias| ≤ 0.5°, RMSE ≤ 1.5°, ≥ 95% direction agreement, confidence tiers
+  must predict error), not tunable flags. New runbook:
+  `docs/development/gspro-data-quality.md` (Phase 0 calibration checklist +
+  harness usage). Synthetic unit data only until real bay sessions exist;
+  nothing in this changes what the simulator receives.
 - **Left-handed badge from the simulator's player report.** GSPro (and any
   OpenConnect sim) sends handedness with its player updates; the kiosk now
   consumes it: the server replays the current `sim_player` state in the

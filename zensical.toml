@@ -108,6 +108,7 @@ nav = [
     "development/firmware.md",
     "development/spin-replay.md",
     "development/skytrak-osp-verification.md",
+    "development/gspro-data-quality.md",
     "development/camera-yolo.md",
     "development/color-palette.md",
   ] },

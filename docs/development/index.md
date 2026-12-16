@@ -38,6 +38,12 @@ is not part of the production path.
     Field-validation harness: pairs OpenFlight sessions with SkyTrak shot
     logs from the OpenSkyPlus fork and reports per-metric agreement.
 
+- :material-crosshair: **[GSPro data quality](gspro-data-quality.md)**
+
+    Calibration checklist and the internal sensor cross-validation harness:
+    pre-registered criteria that gate promoting experimental fields to
+    simulator-bound measurements.
+
 </div>
 
 ## Contributing
