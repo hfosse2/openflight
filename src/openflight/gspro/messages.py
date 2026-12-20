@@ -90,8 +90,18 @@ def parse_response(raw: bytes) -> GSProResponse:
         obj = json.loads(raw.decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
         raise ValueError(f"Malformed GSPro response: {e}") from e
-    return GSProResponse(
-        Code=int(obj.get("Code", 0)),
-        Message=str(obj.get("Message", "")),
-        Player=obj.get("Player"),
-    )
+    if not isinstance(obj, dict):
+        raise ValueError(
+            f"Malformed GSPro response: expected a JSON object, got {type(obj).__name__}"
+        )
+    player = obj.get("Player")
+    if player is not None and not isinstance(player, dict):
+        raise ValueError("Malformed GSPro response: Player must be a JSON object or null")
+    try:
+        return GSProResponse(
+            Code=int(obj.get("Code", 0)),
+            Message=str(obj.get("Message", "")),
+            Player=player,
+        )
+    except (TypeError, ValueError) as e:
+        raise ValueError(f"Malformed GSPro response: {e}") from e

@@ -235,6 +235,19 @@ def parse_header(raw: bytes) -> dict:
         SAMPLE_RANGE_FFT_IQ8_VARIABLE_TIMED,
     ):
         raise ValueError(f"unsupported sample_fmt {fmt}")
+    # A zero in any geometry field is not a capture: it parses happily and
+    # then divides by zero deep in the processing path, so reject it here —
+    # the one chokepoint every dump passes through.
+    if ntx <= 0:
+        raise ValueError(f"n_tx must be positive, got {ntx}")
+    if nf <= 0:
+        raise ValueError(f"n_frames must be positive, got {nf}")
+    if cpf <= 0:
+        raise ValueError(f"chirps_per_frame must be positive, got {cpf}")
+    if nrx <= 0:
+        raise ValueError(f"n_rx must be positive, got {nrx}")
+    if ns <= 0:
+        raise ValueError(f"n_samples must be positive, got {ns}")
     header_nbytes = HEADER.size
     temperature_report = None
     if _has_temperature_extension(ver, fmt):
