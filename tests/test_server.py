@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import logging
 import sys
 import threading
 from datetime import datetime
@@ -375,10 +376,13 @@ class TestCameraReplayAPI:
             camera_replay={"id": "replay-123"},
         )
         monkeypatch.setattr(server_module, "camera_replay_manager", manager)
-        monkeypatch.setattr(server_module, "monitor", SimpleNamespace(_shots=[shot]))
+        monitor = MockLaunchMonitor(processing_step_s=0.0)
+        monitor._shots.append(shot)  # pylint: disable=protected-access
+        monkeypatch.setattr(server_module, "monitor", monitor)
 
         assert server_module._delete_session_row(shot.timestamp.isoformat()) is True
         assert replay_ids == ["replay-123"]
+        assert monitor.get_shots() == []
 
 
 class TestShutdownCleanup:
@@ -2507,6 +2511,25 @@ class TestProfileSocketHandlers:
 
         assert self._last_snapshot(emitted)["profiles"][-1]["name"] == "Range"
 
+    def test_set_profile_clubs_broadcasts_enabled_clubs(self, store, emitted):
+        added = store.add("Range")
+
+        server_module.handle_set_profile_clubs(
+            {"profile_id": added.id, "clubs": ["driver", "7-iron"]}
+        )
+
+        snapshot = self._last_snapshot(emitted)
+        profile_entry = next(p for p in snapshot["profiles"] if p["id"] == added.id)
+        assert profile_entry["settings"]["enabled_clubs"] == ["driver", "7-iron"]
+
+    def test_set_profile_clubs_with_unknown_id_broadcasts_unchanged_snapshot(self, store, emitted):
+        server_module.handle_get_profiles()
+        before = self._last_snapshot(emitted)["profiles"]
+
+        server_module.handle_set_profile_clubs({"profile_id": "ghost", "clubs": ["driver"]})
+
+        assert self._last_snapshot(emitted)["profiles"] == before
+
     def test_remove_profile_deletes_inactive(self, store, emitted):
         doomed = store.add("Doomed")
         store.add("Keeper")
@@ -2589,6 +2612,7 @@ class TestProfileSocketHandlers:
         server_module.handle_set_active_profile(None)
         server_module.handle_add_profile("not a dict")
         server_module.handle_rename_profile(None)
+        server_module.handle_set_profile_clubs(None)
         server_module.handle_remove_profile(None)
 
         assert len(self._last_snapshot(emitted)["profiles"]) == 1
@@ -5154,3 +5178,325 @@ class TestBallisticCarryPrecedence:
         resolved = server_module.resolve_shot(forwarded[0], server_module.SimPlayerState())
         assert resolved.carry_yards == pytest.approx(shot.carry_spin_adjusted)
         assert resolved.carry_yards > 135.0
+
+
+class TestSessionRowMutationGoesThroughMonitor:
+    """The server must mutate session rows via the monitors' locked methods."""
+
+    def test_clear_profile_rows_revokes_replays_of_removed_shots(self, monkeypatch):
+        replay_ids = []
+        manager = SimpleNamespace(unregister=lambda replay_id: replay_ids.append(replay_id))
+        monkeypatch.setattr(server_module, "camera_replay_manager", manager)
+        monitor = MockLaunchMonitor(processing_step_s=0.0)
+        doomed = Shot(
+            ball_speed_mph=100.0,
+            timestamp=datetime(2026, 1, 1, 10, 0, 0),
+            camera_replay={"id": "replay-1"},
+        )
+        doomed.profile_id = "profile-a"
+        keeper = Shot(ball_speed_mph=110.0, timestamp=datetime(2026, 1, 1, 10, 0, 1))
+        keeper.profile_id = "profile-b"
+        monitor._shots.extend([doomed, keeper])  # pylint: disable=protected-access
+        monkeypatch.setattr(server_module, "monitor", monitor)
+
+        server_module._clear_profile_rows("profile-a")
+
+        assert replay_ids == ["replay-1"]
+        assert monitor.get_shots() == [keeper]
+
+    def test_clear_profile_rows_removes_swing_speed_events(self, monkeypatch):
+        monitor = MockSwingSpeedMonitor()
+        doomed = SwingSpeedEvent(
+            peak_speed_mph=100.0,
+            timestamp=datetime(2026, 1, 1, 10, 0, 0),
+            duration_ms=300.0,
+            reading_count=5,
+            trigger_speed_mph=35.0,
+            profile_id="profile-a",
+        )
+        keeper = SwingSpeedEvent(
+            peak_speed_mph=101.0,
+            timestamp=datetime(2026, 1, 1, 10, 0, 1),
+            duration_ms=300.0,
+            reading_count=5,
+            trigger_speed_mph=35.0,
+            profile_id="profile-b",
+        )
+        monitor._events.extend([doomed, keeper])  # pylint: disable=protected-access
+        monkeypatch.setattr(server_module, "monitor", monitor)
+
+        server_module._clear_profile_rows("profile-a")
+
+        assert monitor.get_events() == [keeper]
+
+    def test_delete_session_row_reports_missing_timestamp(self, monkeypatch):
+        monitor = MockLaunchMonitor(processing_step_s=0.0)
+        monkeypatch.setattr(server_module, "monitor", monitor)
+
+        assert server_module._delete_session_row("2020-01-01T00:00:00") is False
+
+    def test_current_club_id_uses_the_public_getter(self, monkeypatch):
+        monitor = MockLaunchMonitor()
+        monitor.set_club(ClubType.PW)
+        monkeypatch.setattr(server_module, "monitor", monitor)
+
+        assert server_module._current_club_id() == ClubType.PW.value
+
+        monkeypatch.setattr(server_module, "monitor", None)
+        assert server_module._current_club_id() == ClubType.DRIVER.value
+
+
+class TestDebugLoggingHandlerLifecycle:
+    """Debug-menu toggles must not leak radar FileHandlers or logger levels."""
+
+    RADAR_LOGGERS = ("ops243", "ops243.raw")
+
+    def _baseline(self) -> dict:
+        return {
+            name: (logging.getLogger(name).level, len(logging.getLogger(name).handlers))
+            for name in self.RADAR_LOGGERS
+        }
+
+    def test_toggle_cycles_restore_handlers_and_levels(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(server_module, "debug_mode", False)
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        monkeypatch.setattr(server_module.socketio, "emit", lambda *args, **kwargs: None)
+        baseline = self._baseline()
+
+        for _ in range(3):
+            try:
+                server_module.handle_toggle_debug()  # on
+                assert len(server_module.debug_radar_handlers) == 1
+                for name in self.RADAR_LOGGERS:
+                    radar_logger = logging.getLogger(name)
+                    assert radar_logger.level == logging.DEBUG
+                    assert len(radar_logger.handlers) == baseline[name][1] + 1
+                # Read the CURRENT raw log from the tracked handler: cycles
+                # that cross a second boundary legitimately leave earlier
+                # closed logs behind, so the directory can hold several.
+                raw_log = Path(server_module.debug_radar_handlers[0].baseFilename)
+                logging.getLogger("ops243").debug("during-debug-marker")
+                _content = raw_log.read_text(encoding="utf-8")
+                if "during-debug-marker" not in _content:
+                    _lg = logging.getLogger("ops243")
+                    pytest.fail(
+                        "marker missing: "
+                        + repr(
+                            {
+                                "manager_disable": logging.Logger.manager.disable,
+                                "logger_disabled": _lg.disabled,
+                                "level": _lg.level,
+                                "handlers": [
+                                    (
+                                        type(_h).__name__,
+                                        _h.level,
+                                        getattr(_h, "baseFilename", None),
+                                        _h.filters,
+                                    )
+                                    for _h in _lg.handlers
+                                ],
+                                "logger_filters": _lg.filters,
+                                "root_handlers": logging.getLogger().handlers,
+                                "path": str(raw_log),
+                            }
+                        )
+                    )
+                assert "during-debug-marker" in _content
+                size_during = raw_log.stat().st_size
+
+                server_module.handle_toggle_debug()  # off
+                assert server_module.debug_radar_handlers == []
+                assert server_module.debug_log_file is None
+                for name in self.RADAR_LOGGERS:
+                    radar_logger = logging.getLogger(name)
+                    assert (radar_logger.level, len(radar_logger.handlers)) == baseline[name]
+
+                # The radar loggers must no longer feed the (now closed) file.
+                logging.getLogger("ops243").debug("after-stop-marker")
+                assert "after-stop-marker" not in raw_log.read_text(encoding="utf-8")
+                assert raw_log.stat().st_size == size_during
+            finally:
+                # A failing assertion must not leave debug logging active for
+                # later tests (stop is a no-op when nothing was started).
+                server_module.stop_debug_logging()
+
+        assert server_module.debug_mode is False
+
+    def test_start_debug_logging_is_idempotent(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(Path, "home", lambda: tmp_path)
+        baseline = self._baseline()
+
+        try:
+            first = server_module.start_debug_logging()
+            second = server_module.start_debug_logging()
+
+            assert first == second
+            assert len(server_module.debug_radar_handlers) == 1
+            for name in self.RADAR_LOGGERS:
+                assert len(logging.getLogger(name).handlers) == baseline[name][1] + 1
+        finally:
+            server_module.stop_debug_logging()
+
+        assert server_module.debug_radar_handlers == []
+        assert server_module.debug_radar_logger_levels == []
+        for name in self.RADAR_LOGGERS:
+            radar_logger = logging.getLogger(name)
+            assert (radar_logger.level, len(radar_logger.handlers)) == baseline[name]
+
+    def test_stop_debug_logging_without_start_is_a_noop(self):
+        server_module.stop_debug_logging()
+
+        assert server_module.debug_log_file is None
+        assert server_module.debug_radar_handlers == []
+        assert server_module.debug_radar_logger_levels == []
+
+
+class TestFireCloudPush:
+    def test_logs_debug_on_exception(self, monkeypatch, caplog):
+        import logging
+
+        from openflight.server import _fire_cloud_push
+
+        def _bad_load():
+            raise RuntimeError("disk corrupted")
+
+        monkeypatch.setattr("openflight.cloud.config.load_config", _bad_load)
+        with caplog.at_level(logging.DEBUG):
+            _fire_cloud_push(None)
+
+        assert any(
+            "Cloud push trigger failed" in record.message and record.levelno == logging.DEBUG
+            for record in caplog.records
+        )
+
+
+class TestKld7AngleLimitConstant:
+    def test_default_horizontal_angle_limit_constant(self):
+        from openflight.kld7.radc import DEFAULT_RADC_HORIZONTAL_ANGLE_LIMIT_DEG
+        from openflight.kld7.tracker import KLD7Tracker
+
+        assert DEFAULT_RADC_HORIZONTAL_ANGLE_LIMIT_DEG == 15.0
+        assert (
+            KLD7Tracker.radc_horizontal_angle_limit_deg == DEFAULT_RADC_HORIZONTAL_ANGLE_LIMIT_DEG
+        )
+        assert server_module.DEFAULT_RADC_HORIZONTAL_ANGLE_LIMIT_DEG == (
+            DEFAULT_RADC_HORIZONTAL_ANGLE_LIMIT_DEG
+        )
+
+
+class _RecordingCamera:
+    made = []
+
+    def __init__(self, **kwargs):
+        self.kwargs = kwargs
+        self.settings = kwargs["settings"]
+        _RecordingCamera.made.append(self)
+
+    def start(self):
+        pass
+
+
+def _init_camera(server, tmp_path, monkeypatch, **extra):
+    # init_camera_capture sets module globals; let monkeypatch restore them.
+    for name in (
+        "camera_capture_runtime",
+        "camera_capture_config",
+        "camera_replay_manager",
+        "camera_reference_ball_tracker",
+        "camera_ball_flight_reference_tracker",
+    ):
+        monkeypatch.setattr(server, name, getattr(server, name))
+    return server.init_camera_capture(
+        output_dir=tmp_path,
+        gpio_pin=17,
+        width=640,
+        height=100,
+        fps=600.0,
+        pre_ms=150.0,
+        post_ms=50.0,
+        exposure_us=800,
+        gain=8.0,
+        stream="raw",
+        rotate_180=True,
+        mirror_horizontal=False,
+        roll_correction_deg=0.0,
+        scaler_crop=None,
+        mount_height_m=0.102,
+        lateral_offset_m=0.0,
+        horizontal_offset_deg=0.0,
+        use_gpio_trigger=False,
+        **extra,
+    )
+
+
+@pytest.mark.parametrize(
+    ("extra", "expected_core"),
+    [({}, (2, 3)), ({"camera_cpu_core": 2}, 2), ({"camera_cpu_core": None}, None)],
+)
+def test_camera_capture_runs_in_its_own_pinned_process(monkeypatch, tmp_path, extra, expected_core):
+    import openflight.camera.process as process_module
+
+    _RecordingCamera.made.clear()
+    monkeypatch.setattr(process_module, "CameraCaptureProcess", _RecordingCamera)
+    assert _init_camera(server_module, tmp_path, monkeypatch, **extra)
+    (camera,) = _RecordingCamera.made
+    assert camera.kwargs["cpu_core"] == expected_core
+    assert server_module.camera_capture_runtime is camera
+
+
+def test_camera_capture_can_stay_in_process(monkeypatch, tmp_path):
+    import openflight.camera.capture_runtime as runtime_module
+
+    _RecordingCamera.made.clear()
+    monkeypatch.setattr(runtime_module, "CameraCaptureRuntime", _RecordingCamera)
+    assert _init_camera(server_module, tmp_path, monkeypatch, camera_in_process=True)
+    (camera,) = _RecordingCamera.made
+    assert "cpu_core" not in camera.kwargs
+
+
+class _StatusCamera:
+    def __init__(self, status):
+        self._status = status
+
+    def status(self):
+        return self._status
+
+
+def test_camera_startup_reports_ready_only_when_capture_is_running():
+    ready = server_module._camera_startup_report(_StatusCamera({"running": True, "restarts": 0}))
+    assert ready == ("ready", "High-speed camera connected")
+
+
+def test_camera_startup_reports_an_error_while_the_camera_restarts():
+    state, message = server_module._camera_startup_report(
+        _StatusCamera(
+            {"running": False, "restarting": True, "last_error": "start failed: no camera"}
+        )
+    )
+    assert state == "error"
+    assert "start failed: no camera" in message and "restarting automatically" in message
+
+
+def test_missing_capture_reason_names_a_restarting_camera():
+    restarting = _StatusCamera({"running": False, "restarting": True, "last_error": "exited (-11)"})
+    assert server_module._missing_camera_capture_reason(restarting) == (
+        "camera_process_restarting: exited (-11)"
+    )
+    running = _StatusCamera({"running": True, "restarting": False})
+    assert server_module._missing_camera_capture_reason(running) == "no_matching_camera_capture"
+    in_process = _StatusCamera({"running": True})  # the in-process runtime has no restart state
+    assert server_module._missing_camera_capture_reason(in_process) == "no_matching_camera_capture"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("3", 3),
+        ("2,3", (2, 3)),
+        ("-1", None),
+        ("", None),
+        ("2,-1", None),
+    ],
+)
+def test_camera_cpu_core_flag_accepts_one_or_several_cores(text, expected):
+    assert server_module._parse_cpu_cores(text) == expected

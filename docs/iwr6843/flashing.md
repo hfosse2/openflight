@@ -79,6 +79,13 @@ command will ask for another RESET after it opens the UART.
 
 ### 4. Flash The Configurable Image
 
+Verify the image you are about to flash is the validated one:
+
+```bash
+sha256sum firmware/releases/l3_dump_configurable_capture_20260818.bin
+# expected: 823ddd18a231d0004020de6262160d6863384cccac6674bae6f7d0fcea58f955
+```
+
 ```bash
 uv run python firmware/flash_iwr6843.py \
   firmware/releases/l3_dump_configurable_capture_20260818.bin \
@@ -89,6 +96,9 @@ Follow the `READY` -> RESET -> one-second wait -> `FLASH` sequence shown by the
 script. The default operation erases the existing serial flash, writes the
 image in acknowledged chunks, closes it, and asks the ROM bootloader to verify
 the result.
+
+The `--no-erase` flag skips the full serial-flash erase. Erase is the validated
+path; skip it only for a quick re-flash of a known-good image.
 
 A successful flash ends with:
 
@@ -114,4 +124,22 @@ S1.1 OFF, S1.2 OFF, S1.3 ON, S1.4 ON, S1.5 OFF
 ```
 
 Press and release RESET. The custom firmware is now ready for OpenFlight.
+
+## If Flashing Fails
+
+**Handshake never completes** ("timed out waiting for IWR6843 bootloader
+handshake ACK"): the board is not in ROM bootloader mode. Check:
+
+1. Flash-mode switches: `S1.1 ON, S1.2 OFF, S1.3 ON, S1.4 ON, S1.5 OFF`.
+2. RESET was pressed only after the script opened the port and said so.
+3. The port is free of other programs: `sudo fuser -v /dev/ttyUSB0`.
+4. Retry the handshake non-destructively with `--probe` before flashing.
+
+**Flash fails mid-write:** leave the board in flash mode, press RESET, and
+retry. Ambiguous write failures stop the transfer on purpose (a retry could
+duplicate a chunk); the erase-then-write path always starts clean.
+
+**OpenFlight later says the board is not the OpenFlight firmware:** the CLI
+answered but has no `l3dump` command — the board is running foreign firmware
+(for example the stock TI demo). Flash the release image above, then retry.
 

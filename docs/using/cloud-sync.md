@@ -86,7 +86,12 @@ crashes:
 | `<session>.jsonl.parked` | Given up on — see `reason`; reported by `status`. |
 | `<session>.jsonl.state`  | In-flight retry counter / quota cooldown. |
 
-Originals are never moved or modified. Uploads are idempotent: re-sending a
+Originals are never moved or modified. One exception: retention. Once a
+session is fully uploaded (server accepted it and its raw capture queue is
+drained), the local copy is deleted after 30 days so the spool stays bounded.
+Default filtered uploads don't store the excluded raw entries in the cloud —
+back those up before the retention window expires if you still need them.
+Uploads are idempotent: re-sending a
 session that's already stored is safe and dedupes server-side.
 
 ### What gets retried, what gets parked
@@ -131,7 +136,7 @@ openflight-cloud raw off    # back to filtered shot summaries only
 While raw uploads are on:
 
 - Sessions upload **unfiltered**: raw radar entries such as
-  `rolling_buffer_capture` are included. `kld7_buffer` (deprecated hardware) is
+  `rolling_buffer_capture` and `rejected_capture` are included. `kld7_buffer` (deprecated hardware) is
   still dropped.
 - The server saves each shot's **IWR6843 L3 dump** to
   `<session-log-dir>/iwr6843/` (normally only done under `--debug`). After a

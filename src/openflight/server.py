@@ -42,6 +42,7 @@ from .clubs.physics import (
     get_club_physics,
     get_club_simulation_profile,
 )
+from .kld7.radc import DEFAULT_RADC_HORIZONTAL_ANGLE_LIMIT_DEG
 from .launch_monitor import SPIN_CONFIDENCE_HIGH, SPIN_CONFIDENCE_RELIABLE, Shot, summarize_shots
 from .ops243 import (
     UART_BAUD_COMMANDS,
@@ -99,6 +100,11 @@ debug_mode: bool = False
 mock_swing_speed_mode: bool = False
 debug_log_file = None
 debug_log_path: Optional[Path] = None
+# Radar FileHandlers and pre-debug logger levels created by
+# start_debug_logging(); stop_debug_logging() removes, closes and restores
+# exactly what start added so repeated toggles cannot leak handlers.
+debug_radar_handlers: List[logging.Handler] = []
+debug_radar_logger_levels: List[tuple[logging.Logger, int]] = []
 # Created lazily so importing the server (in tests, in tooling) never writes
 # to the real config directory.
 profile_store: Optional[ProfileStore] = None
@@ -1260,14 +1266,41 @@ def api_screen_sleep():
         return jsonify({"error": "Unable to control backlight"}), 500
 
 
-
-
 @app.route("/api/shutdown", methods=["POST"])
 def api_shutdown():
     """Cleanly shut down the server via REST API."""
     logger.info("[SERVER] Shutdown requested via REST API")
     threading.Thread(target=_shutdown_process_after_delay, daemon=True).start()
     return {"status": "shutting_down"}, 200
+
+
+def _camera_startup_report(runtime) -> tuple[str, str]:
+    """('ready'|'error', message) for the startup screen from the camera's status.
+
+    The capture process restarts itself, but a camera that is not capturing at
+    startup is still a failure the operator must see, not a quiet skip.
+    """
+    status = runtime.status()
+    if status.get("running"):
+        return "ready", "High-speed camera connected"
+    reason = status.get("last_error") or "camera not capturing"
+    return "error", f"High-speed camera not running ({reason}); restarting automatically"
+
+
+def _missing_camera_capture_reason(runtime) -> str:
+    """Why a shot has no camera capture, naming a restarting capture process."""
+    status = runtime.status()
+    if status.get("restarting"):
+        return f"camera_process_restarting: {status.get('last_error') or 'unknown'}"
+    return "no_matching_camera_capture"
+
+
+def _parse_cpu_cores(text: str) -> int | tuple[int, ...] | None:
+    """``--camera-cpu-core``: one core ("3"), several ("2,3"), or none ("-1")."""
+    cores = tuple(int(part) for part in str(text).split(",") if part.strip())
+    if not cores or any(core < 0 for core in cores):
+        return None
+    return cores[0] if len(cores) == 1 else cores
 
 
 def init_camera_capture(
@@ -1291,8 +1324,16 @@ def init_camera_capture(
     horizontal_offset_deg: float,
     use_gpio_trigger: bool,
     shot_analysis_enabled: bool = False,
+    camera_cpu_core: int | tuple[int, ...] | None = (2, 3),
+    camera_in_process: bool = False,
 ) -> bool:
-    """Initialize passive high-speed camera capture for offline alignment."""
+    """Initialize high-speed camera capture.
+
+    By default capture runs in its own process pinned to ``camera_cpu_core``
+    (None: not pinned), so its per-frame callbacks never compete
+    with the radar math for the GIL. ``camera_in_process`` keeps the old
+    single-process runtime.
+    """
     global camera_capture_runtime, camera_capture_config  # pylint: disable=global-statement
     global camera_replay_manager  # pylint: disable=global-statement
     global camera_reference_ball_tracker  # pylint: disable=global-statement
@@ -1318,11 +1359,21 @@ def init_camera_capture(
                 Path.home() / ".config" / "openflight" / "camera-exposure.json"
             ),
         )
-        camera_capture_runtime = CameraCaptureRuntime(
-            output_dir=output_dir,
-            settings=settings,
-            use_gpio_trigger=use_gpio_trigger,
-        )
+        if camera_in_process:
+            camera_capture_runtime = CameraCaptureRuntime(
+                output_dir=output_dir,
+                settings=settings,
+                use_gpio_trigger=use_gpio_trigger,
+            )
+        else:
+            from .camera.process import CameraCaptureProcess  # noqa: PLC0415
+
+            camera_capture_runtime = CameraCaptureProcess(
+                output_dir=output_dir,
+                settings=settings,
+                use_gpio_trigger=use_gpio_trigger,
+                cpu_core=camera_cpu_core,
+            )
         camera_capture_runtime.start()
         settings = camera_capture_runtime.settings
         from .camera.replay import CameraReplayManager
@@ -1911,6 +1962,11 @@ def start_debug_logging():
     """Start logging raw readings to a file."""
     global debug_log_file, debug_log_path  # pylint: disable=global-statement
 
+    if debug_log_file is not None:
+        # Idempotent: a second start reuses the open session instead of
+        # stacking another radar FileHandler on the ops243 loggers.
+        return str(debug_log_path)
+
     # Create logs directory
     log_dir = Path.home() / "openflight_logs"
     log_dir.mkdir(exist_ok=True)
@@ -1920,9 +1976,13 @@ def start_debug_logging():
     debug_log_path = log_dir / f"debug_{timestamp}.jsonl"
     debug_log_file = open(debug_log_path, "w")  # pylint: disable=consider-using-with
 
-    # Enable radar raw logging
+    # Enable radar raw logging, remembering the previous levels so
+    # stop_debug_logging can restore them.
     radar_logger = logging.getLogger("ops243")
     radar_raw_logger = logging.getLogger("ops243.raw")
+    debug_radar_logger_levels.extend(
+        [(radar_logger, radar_logger.level), (radar_raw_logger, radar_raw_logger.level)]
+    )
     radar_logger.setLevel(logging.DEBUG)
     radar_raw_logger.setLevel(logging.DEBUG)
 
@@ -1933,6 +1993,7 @@ def start_debug_logging():
     file_handler.setFormatter(logging.Formatter("%(asctime)s - %(message)s"))
     radar_raw_logger.addHandler(file_handler)
     radar_logger.addHandler(file_handler)
+    debug_radar_handlers.append(file_handler)
 
     print(f"Debug logging to: {debug_log_path}")
     print(f"Raw radar logging to: {raw_log_path}")
@@ -1942,6 +2003,15 @@ def start_debug_logging():
 def stop_debug_logging():
     """Stop logging and close the file."""
     global debug_log_file, debug_log_path  # pylint: disable=global-statement
+
+    for handler in debug_radar_handlers:
+        for logger_name in ("ops243", "ops243.raw"):
+            logging.getLogger(logger_name).removeHandler(handler)
+        handler.close()
+    debug_radar_handlers.clear()
+    for radar_logger, level in debug_radar_logger_levels:
+        radar_logger.setLevel(level)
+    debug_radar_logger_levels.clear()
 
     if debug_log_file:
         debug_log_file.close()
@@ -2027,7 +2097,8 @@ def _current_club_id() -> str:
     """Club id the kiosk should restore after a reload."""
     if monitor is None:
         return ClubType.DRIVER.value
-    club = getattr(monitor, "_current_club", None)
+    getter = getattr(monitor, "get_current_club", None)
+    club = getter() if callable(getter) else getattr(monitor, "_current_club", None)
     if club is None:
         return ClubType.DRIVER.value
     return club.value if hasattr(club, "value") else str(club)
@@ -2081,24 +2152,19 @@ def _delete_session_row(timestamp: str) -> bool:
         return False
 
     if isinstance(monitor, (SwingSpeedMonitor, MockSwingSpeedMonitor)):
-        events = getattr(monitor, "_events", None)
-        if events is None:
-            return False
-        for index, event in enumerate(events):
-            if event.timestamp.isoformat() == timestamp:
-                del events[index]
-                return True
-        return False
+        return monitor.delete_shot(timestamp)
 
-    shots = getattr(monitor, "_shots", None)
-    if shots is None:
+    # Snapshot first so the deleted shot's camera replay can be revoked;
+    # the delete itself goes through the monitor's locked mutator.
+    shot = next(
+        (row for row in monitor.get_shots() if row.timestamp.isoformat() == timestamp),
+        None,
+    )
+    if not monitor.delete_shot(timestamp):
         return False
-    for index, shot in enumerate(shots):
-        if shot.timestamp.isoformat() == timestamp:
-            _unregister_camera_replay(shot)
-            del shots[index]
-            return True
-    return False
+    if shot is not None:
+        _unregister_camera_replay(shot)
+    return True
 
 
 def _emit_sim_snapshot(to: str | None = None) -> None:
@@ -2268,6 +2334,14 @@ def handle_rename_profile(data=None):
     _emit_profiles()
 
 
+@socketio.on("set_profile_clubs")
+def handle_set_profile_clubs(data=None):
+    """Set which clubs a profile sees in the club picker."""
+    payload = _payload_dict(data)
+    get_profile_store().set_enabled_clubs(payload.get("profile_id"), payload.get("clubs"))
+    _emit_profiles()
+
+
 @socketio.on("remove_profile")
 def handle_remove_profile(data=None):
     """Delete a profile. Refused for the active, the last, or one with session rows."""
@@ -2323,18 +2397,12 @@ def _clear_profile_rows(profile_id: str) -> None:
         return
 
     if isinstance(monitor, (SwingSpeedMonitor, MockSwingSpeedMonitor)):
-        events = getattr(monitor, "_events", None)
-        if events is not None:
-            events[:] = [
-                event for event in events if getattr(event, "profile_id", "") != profile_id
-            ]
+        monitor.clear_profile_rows(profile_id)
         return
 
-    shots = getattr(monitor, "_shots", None)
-    if shots is not None:
-        removed = [shot for shot in shots if getattr(shot, "profile_id", "") == profile_id]
-        shots[:] = [shot for shot in shots if getattr(shot, "profile_id", "") != profile_id]
-        for shot in removed:
+    clear_rows = getattr(monitor, "clear_profile_rows", None)
+    if callable(clear_rows):
+        for shot in clear_rows(profile_id):
             _unregister_camera_replay(shot)
         return
 
@@ -2453,7 +2521,9 @@ _manual_radar_recovery_lock = threading.Lock()
 @socketio.on("reinitialize_radar")
 def handle_reinitialize_radar():
     """Operator-requested OPS recovery; sound-trigger mode only, no flash writes."""
-    from .rolling_buffer.monitor import RollingBufferMonitor  # pylint: disable=import-outside-toplevel
+    from .rolling_buffer.monitor import (
+        RollingBufferMonitor,  # pylint: disable=import-outside-toplevel
+    )
 
     if mock_mode or not isinstance(monitor, RollingBufferMonitor):
         return {"ok": False, "message": "Recovery requires a real rolling-buffer radar"}
@@ -3503,7 +3573,7 @@ def _enrich_shot_from_optional_hardware(shot: Shot) -> _ShotEnrichmentResult:
                 )
                 horizontal_selection_details = None
                 if kld7_angle_h and kld7_angle_h.horizontal_deg is not None:
-                    horizontal_limit = 15.0
+                    horizontal_limit = DEFAULT_RADC_HORIZONTAL_ANGLE_LIMIT_DEG
                     accepted_h, horizontal_selection_details = _select_horizontal_radar_launch(
                         kld7_angle_h, horizontal_limit
                     )
@@ -3638,14 +3708,15 @@ def _enrich_shot_from_optional_hardware(shot: Shot) -> _ShotEnrichmentResult:
                             camera_capture.error,
                         )
                 else:
+                    missing_reason = _missing_camera_capture_reason(camera_capture_runtime)
                     session_log.log_camera_capture(
                         shot_number=shot_number,
                         shot_timestamp=shot.impact_timestamp,
                         trigger_timestamp=None,
                         capture_path=None,
-                        capture_error="no_matching_camera_capture",
+                        capture_error=missing_reason,
                     )
-                    logger.warning("[SERVER] No camera capture matched this shot")
+                    logger.warning("[SERVER] No camera capture for this shot: %s", missing_reason)
     except Exception as error:  # pylint: disable=broad-exception-caught
         logger.warning("[SERVER] Camera capture matching error: %s", error, exc_info=True)
         log_session_error(
@@ -4511,7 +4582,7 @@ def _fire_cloud_push(session_logger):
         if log_dir is not None:
             fire_push_async(config, log_dir=log_dir)
     except Exception:  # pylint: disable=broad-exception-caught
-        pass
+        logger.debug("[SERVER] Cloud push trigger failed", exc_info=True)
 
 
 def _run_cloud_push_for_ui():
@@ -4520,7 +4591,7 @@ def _run_cloud_push_for_ui():
     try:
         from .cloud import commands
         from .cloud.client import CloudClient
-        from .cloud.config import CloudConfig, load_config
+        from .cloud.config import CONFIG_PATH, CloudConfig, load_config
 
         config = load_config() or CloudConfig()
         session_logger = get_session_logger()
@@ -4535,6 +4606,7 @@ def _run_cloud_push_for_ui():
             config,
             Path(log_dir),
             CloudClient(config.endpoint, token=config.device_token or None),
+            config_path=CONFIG_PATH,
             out=messages.append,
         )
 
@@ -4762,6 +4834,22 @@ class MockLaunchMonitor:
         """Get all recorded shots."""
         return self._shots.copy()
 
+    def delete_shot(self, timestamp: str) -> bool:
+        """Delete one simulated shot by its UI timestamp."""
+        for row_index, shot in enumerate(self._shots):
+            if shot.timestamp.isoformat() == timestamp:
+                del self._shots[row_index]
+                return True
+        return False
+
+    def clear_profile_rows(self, profile_id: str) -> List[Shot]:
+        """Remove and return simulated shots stamped with one profile id."""
+        removed = [shot for shot in self._shots if getattr(shot, "profile_id", "") == profile_id]
+        self._shots = [
+            shot for shot in self._shots if getattr(shot, "profile_id", "") != profile_id
+        ]
+        return removed
+
     def get_session_stats(self) -> dict:
         """Get session statistics."""
         return summarize_shots(self._shots, mode="mock")
@@ -4769,6 +4857,10 @@ class MockLaunchMonitor:
     def clear_session(self):
         """Clear all recorded shots."""
         self._shots = []
+
+    def get_current_club(self) -> ClubType:
+        """The club the simulator stamps onto future shots."""
+        return self._current_club
 
     def set_club(self, club: ClubType):
         """Set the current club for future shots."""
@@ -4876,6 +4968,24 @@ class MockSwingSpeedMonitor:
     def get_events(self) -> List[SwingSpeedEvent]:
         """Get all simulated swing speed reps."""
         return list(self._events)
+
+    def delete_shot(self, timestamp: str) -> bool:
+        """Delete one simulated swing-speed rep by its UI timestamp."""
+        for row_index, event in enumerate(self._events):
+            if event.timestamp.isoformat() == timestamp:
+                del self._events[row_index]
+                return True
+        return False
+
+    def clear_profile_rows(self, profile_id: str) -> List[SwingSpeedEvent]:
+        """Remove and return simulated reps stamped with one profile id."""
+        removed = [
+            event for event in self._events if getattr(event, "profile_id", "") == profile_id
+        ]
+        self._events = [
+            event for event in self._events if getattr(event, "profile_id", "") != profile_id
+        ]
+        return removed
 
     def get_session_stats(self) -> dict:
         """Get swing speed session statistics."""
@@ -5026,6 +5136,18 @@ def main():
     parser.add_argument("--camera-capture-width", type=int, default=640)
     parser.add_argument("--camera-capture-height", type=int, default=400)
     parser.add_argument("--camera-capture-fps", type=float, default=300.0)
+    parser.add_argument(
+        "--camera-cpu-core",
+        type=_parse_cpu_cores,
+        default="2,3",
+        help="CPU core(s) for the camera capture process, e.g. 3 or 2,3; "
+        "the server uses the rest (-1: no pinning)",
+    )
+    parser.add_argument(
+        "--camera-in-process",
+        action="store_true",
+        help="Run camera capture inside the server process",
+    )
     parser.add_argument("--camera-capture-pre-ms", type=float, default=150.0)
     parser.add_argument("--camera-capture-post-ms", type=float, default=50.0)
     parser.add_argument(
@@ -5623,6 +5745,8 @@ def main():
             scaler_crop=camera_capture_scaler_crop,
             use_gpio_trigger=not args.iwr6843,
             shot_analysis_enabled=args.camera_shot_analysis,
+            camera_cpu_core=args.camera_cpu_core,
+            camera_in_process=args.camera_in_process,
         ):
             print("Camera capture unavailable - running without high-speed camera capture")
             startup_status.skip("camera", "High-speed camera unavailable; continuing")
@@ -5630,7 +5754,19 @@ def main():
             print(f"Camera capture enabled: {camera_capture_output_dir}")
             if args.camera_shot_analysis:
                 print("Impact-aware camera shot analysis: ENABLED")
-            startup_status.ready("camera", "High-speed camera connected")
+            camera_state, camera_message = _camera_startup_report(camera_capture_runtime)
+            if camera_state == "ready":
+                startup_status.ready("camera", camera_message)
+            else:
+                print(camera_message)
+                startup_status.error(
+                    "camera",
+                    camera_message,
+                    recovery=(
+                        "The camera restarts automatically. If it keeps failing, check the "
+                        "camera ribbon cable and the OV9281 driver, then relaunch OpenFlight."
+                    ),
+                )
 
     if args.iwr6843:
         startup_status.start("ti", "Connecting TI radar")

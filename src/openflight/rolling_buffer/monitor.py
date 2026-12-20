@@ -6,6 +6,7 @@ and post-processing for higher resolution speed data and spin detection.
 """
 
 import logging
+import queue
 import threading
 import time
 from datetime import datetime
@@ -18,7 +19,7 @@ from ..ops243 import OPS243Radar, SpeedReading
 from ..session_logger import get_session_logger, log_session_error
 from .processor import RollingBufferProcessor
 from .trigger import create_trigger
-from .types import ProcessedCapture, SpeedTimeline
+from .types import IQCapture, ProcessedCapture, SpeedTimeline
 
 logger = logging.getLogger("openflight.rolling_buffer.monitor")
 
@@ -217,7 +218,11 @@ class RollingBufferMonitor:
         self._live_callback: Optional[Callable[[SpeedReading], None]] = None
         self._diagnostic_callback: Optional[Callable[[dict], None]] = None
         self._processing_callback: Optional[Callable[[str], None]] = None
+        # Guards _shots, _shot_callback and _shot_waiters: the capture thread
+        # appends while SocketIO handler threads delete/clear rows.
+        self._lock = threading.Lock()
         self._shots: List[Shot] = []
+        self._shot_waiters: List[Callable[[Shot], None]] = []
         self._shot_sequence_number = 0
         self._current_club: ClubType = ClubType.DRIVER
 
@@ -288,8 +293,18 @@ class RollingBufferMonitor:
         release the serial port via radar.disconnect(), and the next
         start-kiosk.sh starts cleanly because no mode transition is
         required.
+
+        It does send "PI" (idle), a power state rather than a mode: the
+        radar stops sampling and powers its RF down while OpenFlight is not
+        running, and stays in rolling-buffer mode for the next start's
+        PI → GC → PA sequence. Idling is best effort; the port is released
+        either way.
         """
         self.stop()
+        try:
+            self.radar.idle()
+        except Exception as error:  # noqa: BLE001 - shutdown must still release the port
+            logger.warning("[MONITOR] Could not idle the radar: %s", error)
         self.radar.disconnect()
 
     def get_radar_info(self) -> dict:
@@ -386,7 +401,9 @@ class RollingBufferMonitor:
             diagnostic_callback=callbacks[2],
             processing_callback=callbacks[3],
         )
-        logger.warning("[MONITOR] Manual OPS reinitialisation commands completed; trigger not yet verified")
+        logger.warning(
+            "[MONITOR] Manual OPS reinitialisation commands completed; trigger not yet verified"
+        )
 
     def _notify_processing(self, state: str) -> None:
         """Report shot-processing lifecycle without letting UI errors break capture."""
@@ -466,10 +483,13 @@ class RollingBufferMonitor:
             latency = diag.pop("trigger_latency_ms", None) or wall_clock_ms
             diag["latency_ms"] = latency
 
+            capture = diag.pop("capture", None)
             if diag["accepted"]:
                 accepted_diagnostic = diag
                 continue
 
+            if capture is not None:
+                self._log_rejected_capture(diag, capture)
             self._record_trigger_event(
                 diag,
                 accepted=False,
@@ -477,6 +497,24 @@ class RollingBufferMonitor:
             )
 
         return accepted_diagnostic
+
+    def _log_rejected_capture(self, diagnostic: dict, capture: IQCapture):
+        """Keep a rejected trigger's I/Q for offline analysis (never raises)."""
+        try:
+            session_logger = get_session_logger()
+            if session_logger:
+                session_logger.log_rejected_capture(
+                    trigger_type=self.trigger_type,
+                    reason=diagnostic.get("reason", ""),
+                    sample_time=capture.sample_time,
+                    trigger_time=capture.trigger_time,
+                    i_samples=capture.i_samples,
+                    q_samples=capture.q_samples,
+                    peak_outbound_mph=diagnostic.get("peak_outbound_mph", 0.0),
+                    response_bytes=diagnostic.get("response_bytes", 0),
+                )
+        except Exception:
+            logger.warning("[MONITOR] Rejected capture logging failed", exc_info=True)
 
     def _capture_loop(self):
         """Main capture loop - wait for trigger, process, emit shot."""
@@ -575,7 +613,7 @@ class RollingBufferMonitor:
                 if shot:
                     self._shot_sequence_number += 1
                     shot.shot_number = self._shot_sequence_number
-                    self._shots.append(shot)
+                    self._record_shot(shot)
                     logger.info(
                         "[MONITOR] Shot detected: ball=%.1f mph, club=%s, spin=%s",
                         shot.ball_speed_mph,
@@ -720,9 +758,11 @@ class RollingBufferMonitor:
                     )
                     trigger_event_recorded = True
 
-                    if self._shot_callback:
+                    with self._lock:
+                        has_listeners = self._shot_callback is not None or bool(self._shot_waiters)
+                    if has_listeners:
                         callback_start = time.time()
-                        self._shot_callback(shot)
+                        self._dispatch_shot(shot)
                         callback_ms = (time.time() - callback_start) * 1000
                         total_ms = (time.time() - trigger_start) * 1000
                         logger.info(
@@ -948,9 +988,53 @@ class RollingBufferMonitor:
             f"({floor_rpm:.0f} RPM)"
         )
 
+    def _record_shot(self, shot: Shot) -> None:
+        """Append one detected shot to the session list (capture-thread path)."""
+        with self._lock:
+            self._shots.append(shot)
+
+    def _dispatch_shot(self, shot: Shot) -> None:
+        """Deliver one shot to every waiter and the production callback.
+
+        Waiters are notified before the production callback, and each
+        consumer is isolated: a callback that raises must not starve the
+        queue-backed waiters (``wait_for_shot`` would otherwise time out on
+        a shot that was already recorded), and one consumer's failure must
+        not prevent delivery to the others. Callbacks run outside the lock
+        so a slow consumer cannot block the capture thread's session-list
+        access.
+
+        A production callback that raises re-raises after every waiter has
+        been notified: the capture loop then emits its ``"failed"``
+        processing notification and records the session error — without
+        that, the UI keeps its ``"calculating"`` state until its fallback
+        timer. Waiter delivery itself is never affected.
+        """
+        with self._lock:
+            waiters = list(self._shot_waiters)
+            callback = self._shot_callback
+        for waiter in waiters:
+            try:
+                waiter(shot)
+            except Exception:  # pylint: disable=broad-except
+                logger.exception("[SHOT] A shot waiter failed; others still get the shot")
+        if callback is not None:
+            try:
+                callback(shot)
+            except Exception:  # pylint: disable=broad-except
+                logger.exception(
+                    "[SHOT] The production shot callback raised (waiters notified); "
+                    "propagating so the capture loop records the failure"
+                )
+                raise
+
     def wait_for_shot(self, timeout: float = 60) -> Optional[Shot]:
         """
         Wait for a shot to be detected.
+
+        Registers an extra listener: the production shot callback keeps
+        receiving every shot, and this waiter is unregistered when the wait
+        ends (including on timeout).
 
         Args:
             timeout: Maximum seconds to wait
@@ -958,33 +1042,69 @@ class RollingBufferMonitor:
         Returns:
             Shot object or None if timeout
         """
-        shot_detected: List[Shot] = []
+        shot_queue: "queue.Queue[Shot]" = queue.Queue()
 
         def on_shot(shot: Shot):
-            shot_detected.append(shot)
+            shot_queue.put(shot)
 
-        original_callback = self._shot_callback
-        self._shot_callback = on_shot
-
-        start = time.time()
-        while not shot_detected and (time.time() - start) < timeout:
-            time.sleep(0.1)
-
-        self._shot_callback = original_callback
-
-        return shot_detected[0] if shot_detected else None
+        with self._lock:
+            self._shot_waiters.append(on_shot)
+        try:
+            try:
+                return shot_queue.get(timeout=timeout)
+            except queue.Empty:
+                return None
+        finally:
+            with self._lock:
+                self._shot_waiters.remove(on_shot)
 
     def get_session_stats(self) -> dict:
         """Get statistics for the current session."""
-        return summarize_shots(self._shots, mode="rolling-buffer")
+        with self._lock:
+            shots = self._shots.copy()
+        return summarize_shots(shots, mode="rolling-buffer")
 
     def get_shots(self) -> List[Shot]:
         """Get all detected shots."""
-        return self._shots.copy()
+        with self._lock:
+            return self._shots.copy()
+
+    def delete_shot(self, timestamp: str) -> bool:
+        """Delete the shot with the given ISO timestamp.
+
+        Returns:
+            True if a shot was removed, False if no shot matched.
+        """
+        with self._lock:
+            for row_index, shot in enumerate(self._shots):
+                if shot.timestamp.isoformat() == timestamp:
+                    del self._shots[row_index]
+                    return True
+            return False
+
+    def clear_profile_rows(self, profile_id: str) -> List[Shot]:
+        """Remove the shots stamped with one profile id and return them.
+
+        The returned shots let the caller run per-shot cleanup (e.g. camera
+        replay revocation) after the list mutation.
+        """
+        with self._lock:
+            removed = [
+                shot for shot in self._shots if getattr(shot, "profile_id", "") == profile_id
+            ]
+            self._shots = [
+                shot for shot in self._shots if getattr(shot, "profile_id", "") != profile_id
+            ]
+        return removed
 
     def clear_session(self):
         """Clear all recorded shots."""
-        self._shots = []
+        with self._lock:
+            self._shots = []
+
+    def get_current_club(self) -> ClubType:
+        """The club selected for future shots."""
+        return self._current_club
 
     def set_club(self, club: ClubType):
         """Set the current club for future shots."""
