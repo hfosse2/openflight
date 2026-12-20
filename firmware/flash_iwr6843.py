@@ -48,6 +48,20 @@ def confirm_bootloader(action: str) -> bool:
     return input(f"\nType {expected} to begin: ").strip() == expected
 
 
+def print_handshake_troubleshooting(probing: bool) -> None:
+    """Actionable checks when the ROM bootloader never answered."""
+    lines = [
+        "",
+        "If the board did not enter the ROM bootloader, check:",
+        f"  1. Flash-mode switches: {FLASH_SWITCH}",
+        "  2. RESET was pressed only after the script opened the port",
+        "  3. The port is free of other programs:  sudo fuser -v /dev/ttyUSB0",
+    ]
+    if not probing:
+        lines.append("  4. Test the handshake non-destructively first:  --probe")
+    print("\n".join(lines), file=sys.stderr)
+
+
 def main() -> int:
     """Run the guarded command-line flashing workflow."""
     parser = argparse.ArgumentParser(
@@ -76,6 +90,14 @@ def main() -> int:
     )
     args = parser.parse_args()
 
+    if args.no_erase:
+        print(
+            "Note: --no-erase skips the full serial-flash erase. Erase is the "
+            "validated path; skip it only for a quick re-flash of a known-good "
+            "image.",
+            file=sys.stderr,
+        )
+
     if args.probe:
         print(f"Port: {args.port} at {BAUD:,} baud")
         if not args.yes and not confirm_prepared():
@@ -90,6 +112,8 @@ def main() -> int:
                 bootloader.handshake()
         except (BootloaderError, OSError, serial.SerialException) as error:
             print(f"Bootloader probe failed: {error}", file=sys.stderr)
+            if isinstance(error, BootloaderError):
+                print_handshake_troubleshooting(probing=True)
             return 1
         print("IWR6843 ROM bootloader handshake: PASS")
         print(f"Return to functional mode: {RUN_SWITCH}, then press RESET.")
@@ -147,6 +171,8 @@ def main() -> int:
             print()
         print(f"Flash failed: {error}", file=sys.stderr)
         print("Leave the board in flash mode, press RESET, and retry.", file=sys.stderr)
+        if isinstance(error, BootloaderError) and "handshake" in str(error):
+            print_handshake_troubleshooting(probing=False)
         return 1
 
     print("\nFlash verified by the IWR6843 ROM bootloader.")

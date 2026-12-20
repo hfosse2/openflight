@@ -102,8 +102,16 @@ allowing the host to restore the physical sample amplitude before processing.
 For IQ8, `iq8Scale` selects a fixed power-of-two scale before `sensorStart`.
 The HWA applies that scale, then EDMA copies the compact byte from each signed
 component into L3 without a CPU packing loop. Firmware `stats` report completed
-EDMA packs, waits, errors, clipped components, and missed HWA starts rather than
-silently hiding cadence failures.
+EDMA packs, waits, errors, and missed HWA starts rather than silently hiding
+cadence failures.
+
+One honest caveat about `iq8_clipped`: the release builds use the EDMA pack
+path (`L3_IQ8_EDMA_PACK=1`), which copies the low byte of each scaled int16
+directly — no saturation step, and no clip counting. The counter is only
+incremented by the software pack path that those builds compile out, so
+`iq8_clipped=0` in production stats means "the EDMA path does not measure
+clipping," not "no component clipped." Extreme samples can wrap silently on
+this path.
 
 ## Firmware And Host Contract
 

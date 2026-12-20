@@ -51,10 +51,16 @@ class IWR6843Radar:
 
     @staticmethod
     def detect_port(baud: int = BAUD) -> str | None:
-        """First serial port whose CLI answers `help` with our commands."""
+        """First serial port whose CLI is the OpenFlight firmware.
+
+        A board answering ``help`` with ``sensorStart`` but no ``l3dump`` runs
+        foreign firmware (e.g. the stock TI demo, which has sensorStart too):
+        that is a specific, actionable failure, not a missing board.
+        """
         candidates: list[str] = []
         for pattern in _PORT_GLOBS:
             candidates.extend(sorted(glob.glob(pattern)))
+        foreign: str | None = None
         for cand in candidates:
             try:
                 ser = open_port(cand, baud)
@@ -65,12 +71,20 @@ class IWR6843Radar:
                 ser.write(b"help\n")
                 resp = b""
                 deadline = time.time() + 1.5
-                while time.time() < deadline and b"sensorStart" not in resp:
+                while time.time() < deadline and b"l3dump" not in resp:
                     resp += ser.read(512)
             finally:
                 ser.close()
-            if b"sensorStart" in resp:
+            if b"l3dump" in resp:
                 return cand
+            if b"sensorStart" in resp and foreign is None:
+                foreign = cand
+        if foreign is not None:
+            raise RuntimeError(
+                f"IWR6843 CLI answered on {foreign} but it is not the OpenFlight "
+                "firmware (no `l3dump` command) — flash firmware/releases/ per "
+                "docs/iwr6843/flashing.md, then retry"
+            )
         return None
 
     def cmd(self, line: str, window: float = 1.5) -> str:
@@ -176,6 +190,7 @@ class IWR6843Radar:
         self.ser.write(b"l3dump\n")
         buf = bytearray()
         expected: int | None = None
+        search_from = 0
         start = time.time()
         last = start
         while time.time() - start < timeout_s:
@@ -187,14 +202,17 @@ class IWR6843Radar:
             elif buf and time.time() - last > stall_tolerance_s:
                 break
             if expected is None:
-                idx = buf.find(MAGIC)
+                idx = buf.find(MAGIC, search_from)
                 if idx >= 0 and len(buf) - idx >= HEADER.size:
-                    del buf[:idx]
                     try:
-                        metadata = parse_header(buf)
-                        expected = metadata["header_nbytes"] + payload_nbytes(metadata, buf)
+                        metadata = parse_header(buf[idx:])
+                        expected = metadata["header_nbytes"] + payload_nbytes(metadata, buf[idx:])
                     except ValueError:
-                        expected = None
+                        # A corrupt or coincidental magic must not block the
+                        # real dump behind it: keep scanning past this one.
+                        search_from = idx + len(MAGIC)
+                    else:
+                        del buf[:idx]
             elif len(buf) >= expected:
                 break
         if expected is None:

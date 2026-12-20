@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import struct
+
 import numpy as np
 import pytest
 
@@ -193,3 +195,86 @@ def test_read_dump_sizes_v5_header_extension():
 
     assert dump == raw
     assert serial.writes == [b"l3dump\n"]
+
+
+def test_read_dump_scans_past_a_corrupt_magic():
+    """A bad ILD1 candidate must not blind the reader to the real dump behind it."""
+    corrupt = b"ILD1" + struct.pack("<HHHBBHBBHH", 99, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+    raw = pack_dump(np.ones((2, 6, 4, 7), dtype=complex), n_tx=3, version=3)
+    serial = FakeSerial(b"cli echo\r\n" + corrupt + raw + b"Done\r\nl3dump:/>")
+    radar = IWR6843Radar.__new__(IWR6843Radar)
+    radar.ser = serial
+
+    dump = radar.read_dump(timeout_s=0.5)
+
+    assert dump == raw
+
+
+class _FakeGlob:
+    """Port glob double for detect_port tests."""
+
+    def glob(self, _pattern):
+        return ["/dev/ttyTEST0"]
+
+
+class _FakeTime:
+    """Clock that advances quickly so the detect_port deadline stays test-fast."""
+
+    def __init__(self):
+        self.now = 0.0
+
+    def time(self):
+        self.now += 0.5
+        return self.now
+
+
+class _HelpSerial:
+    """Serial double whose `help` reply is scripted."""
+
+    def __init__(self, help_text: bytes):
+        self._help_text = help_text
+        self.closed = False
+
+    def reset_input_buffer(self):
+        pass
+
+    def write(self, _data):
+        pass
+
+    def read(self, _nbytes):
+        text, self._help_text = self._help_text, b""
+        return text
+
+    def close(self):
+        self.closed = True
+
+
+def _patch_detect_port(monkeypatch, help_text):
+    from openflight.iwr6843 import driver as driver_module
+
+    serial = _HelpSerial(help_text)
+    monkeypatch.setattr(driver_module, "_PORT_GLOBS", ("/dev/ttyTEST*",))
+    monkeypatch.setattr(driver_module, "glob", _FakeGlob())
+    monkeypatch.setattr(driver_module, "open_port", lambda _port, _baud: serial)
+    monkeypatch.setattr(driver_module, "time", _FakeTime())
+    return serial
+
+
+def test_detect_port_accepts_the_openflight_firmware(monkeypatch):
+    _patch_detect_port(monkeypatch, b"l3dump stats sensorStart help\nDone\n")
+
+    assert IWR6843Radar.detect_port() == "/dev/ttyTEST0"
+
+
+def test_detect_port_rejects_foreign_firmware(monkeypatch):
+    """The stock TI demo also answers `sensorStart`; it must not be detected."""
+    _patch_detect_port(monkeypatch, b"sensorStart sensorStop mmwave demo help\nDone\n")
+
+    with pytest.raises(RuntimeError, match="not the OpenFlight firmware"):
+        IWR6843Radar.detect_port()
+
+
+def test_detect_port_returns_none_when_no_cli_answers(monkeypatch):
+    _patch_detect_port(monkeypatch, b"unrecognized command\n")
+
+    assert IWR6843Radar.detect_port() is None

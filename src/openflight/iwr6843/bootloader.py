@@ -138,13 +138,33 @@ def read_response(
     return payload
 
 
-def read_handshake_ack(serial: SerialTransport, max_bytes: int = 64) -> None:
-    """Find the bootloader ACK while tolerating BREAK-generated zero bytes."""
+def read_handshake_ack(
+    serial: SerialTransport,
+    max_bytes: int = 64,
+    deadline_s: float = 30.0,
+) -> None:
+    """Find the bootloader ACK while tolerating BREAK-generated zero bytes.
+
+    ``max_bytes`` caps the scan when the board streams data that never
+    contains the ACK. ``deadline_s`` additionally caps it when bytes trickle
+    in slowly enough that each ``read`` returns before its own timeout —
+    without the deadline a dribbling board could stretch the scan to
+    ``max_bytes`` read timeouts.
+    """
+    deadline = time.monotonic() + deadline_s
     window = bytearray()
     for _ in range(max_bytes):
+        if time.monotonic() >= deadline:
+            raise BootloaderError(
+                f"no IWR6843 bootloader handshake ACK within {deadline_s:g}s — "
+                "the board may not be in ROM bootloader mode"
+            )
         byte = serial.read(1)
         if not byte:
-            raise BootloaderError("timed out waiting for IWR6843 bootloader handshake ACK")
+            raise BootloaderError(
+                "timed out waiting for IWR6843 bootloader handshake ACK — "
+                "the board may not be in ROM bootloader mode"
+            )
         window.extend(byte)
         if bytes(window).endswith(ACK_FRAME):
             return

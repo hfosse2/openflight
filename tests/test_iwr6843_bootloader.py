@@ -103,6 +103,42 @@ def test_handshake_skips_zero_bytes_before_bootloader_ack():
     assert serial.break_states == [True, False]
 
 
+def test_handshake_ack_deadline_caps_a_slow_trickle(monkeypatch):
+    """Bytes trickling in faster than the read timeout must not stretch the
+    scan for minutes: a wall-clock deadline caps it."""
+    from openflight.iwr6843 import bootloader as bootloader_module
+    from openflight.iwr6843.bootloader import read_handshake_ack
+
+    class DribblingSerial:
+        def read(self, _size: int) -> bytes:
+            return b"\x00"
+
+    class FakeTime:
+        def __init__(self) -> None:
+            self.now = 0.0
+
+        def monotonic(self) -> float:
+            self.now += 10.0
+            return self.now
+
+    monkeypatch.setattr(bootloader_module, "time", FakeTime())
+
+    with pytest.raises(BootloaderError, match="within 30s"):
+        read_handshake_ack(DribblingSerial())
+
+
+def test_handshake_ack_empty_read_points_at_boot_mode():
+    """A silent board fails fast with a message that says what to check."""
+    from openflight.iwr6843.bootloader import read_handshake_ack
+
+    class SilentSerial:
+        def read(self, _size: int) -> bytes:
+            return b""
+
+    with pytest.raises(BootloaderError, match="ROM bootloader mode"):
+        read_handshake_ack(SilentSerial())
+
+
 def test_response_wait_survives_one_serial_timeout():
     """Flash erase can take longer than the serial port's read timeout."""
 
@@ -453,3 +489,76 @@ def test_flash_cli_waits_for_reset_before_sending_break(tmp_path, monkeypatch):
         "flash",
         "close",
     ]
+
+
+def test_flash_cli_prints_troubleshooting_when_handshake_fails(tmp_path, monkeypatch, capsys):
+    """A dead handshake must tell the installer which switches/reset to check."""
+    image = tmp_path / "firmware.bin"
+    image.write_bytes(b"MSTR-test-image")
+
+    class OpenedSerial(FakeSerial):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+    class FakeBootloader:
+        def __init__(self, _serial):
+            pass
+
+        def handshake(self):
+            raise BootloaderError(
+                "timed out waiting for IWR6843 bootloader handshake ACK — "
+                "the board may not be in ROM bootloader mode"
+            )
+
+    monkeypatch.setattr(flash_cli, "open_serial", lambda _port: OpenedSerial([]))
+    monkeypatch.setattr(flash_cli, "IWR6843Bootloader", FakeBootloader)
+    monkeypatch.setattr(flash_cli, "confirm_prepared", lambda: True)
+    monkeypatch.setattr(flash_cli, "confirm_bootloader", lambda _action: True)
+    monkeypatch.setattr(
+        "sys.argv",
+        ["flash_iwr6843.py", str(image), "--port", "/dev/ttyUSB0"],
+    )
+
+    assert flash_cli.main() == 1
+    stderr = capsys.readouterr().err
+    assert "Flash-mode switches" in stderr
+    assert "RESET was pressed only after" in stderr
+    assert "--probe" in stderr
+
+
+def test_flash_cli_warns_when_erase_is_skipped(tmp_path, monkeypatch, capsys):
+    """--no-erase is a documented deviation from the validated path."""
+    image = tmp_path / "firmware.bin"
+    image.write_bytes(b"MSTR-test-image")
+
+    class OpenedSerial(FakeSerial):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+    class FakeBootloader:
+        def __init__(self, _serial):
+            pass
+
+        def handshake(self):
+            pass
+
+        def flash(self, _image, **_kwargs):
+            pass
+
+    monkeypatch.setattr(flash_cli, "open_serial", lambda _port: OpenedSerial([]))
+    monkeypatch.setattr(flash_cli, "IWR6843Bootloader", FakeBootloader)
+    monkeypatch.setattr(flash_cli, "confirm_prepared", lambda: True)
+    monkeypatch.setattr(flash_cli, "confirm_bootloader", lambda _action: True)
+    monkeypatch.setattr(
+        "sys.argv",
+        ["flash_iwr6843.py", str(image), "--port", "/dev/ttyUSB0", "--no-erase"],
+    )
+
+    assert flash_cli.main() == 0
+    assert "--no-erase skips the full serial-flash erase" in capsys.readouterr().err
