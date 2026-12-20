@@ -2081,6 +2081,104 @@ class TestFindClubSpeedOverlap:
         assert club_ts == 10.0
 
 
+class TestClubSpeedPlausibilityGuard:
+    """Issue #309: a delayed ball timestamp collapses the plateau club speed.
+
+    The plateau window is anchored to the (possibly delayed) ball timestamp,
+    so detection lag slides it off the club plateau and into the
+    transition/post-impact region. The guard must fall back to the
+    magnitude band whenever the plateau pick sits below the credible club
+    floor — without changing the plateau path for credible picks.
+    """
+
+    BALL_SPEED = 153.0
+    T_IMPACT = 100.0
+
+    @pytest.fixture
+    def processor(self):
+        return RollingBufferProcessor()
+
+    def _driver_shot(self, ball_lag_ms: float):
+        """Driver shot whose ball branch sits above the 150 mph club cap.
+
+        The club plateaus at 108 mph before impact, the transition mixes
+        energies, the post-impact club decays, and the ball (153 mph) is
+        filtered out of the upper branch by the plausible-club cap — exactly
+        like a real fast shot.
+        """
+        readings = []
+        t = 40.0
+        while t < 160.0:
+            if t < self.T_IMPACT - 15.0:
+                speed = 85.0 + (t - 40.0) / (self.T_IMPACT - 15.0 - 40.0) * 18.0
+            elif t < self.T_IMPACT - 2.0:
+                speed = 108.0
+            elif t < self.T_IMPACT:
+                speed = 92.0
+            else:
+                speed = max(20.0, 45.0 - (t - self.T_IMPACT) * 4.0)
+            readings.append(
+                SpeedReading(
+                    speed_mph=round(speed, 1),
+                    magnitude=300.0,
+                    timestamp_ms=round(t, 2),
+                    direction="outbound",
+                )
+            )
+            t += 1000.0 / 937.5
+        timeline = SpeedTimeline(readings=readings, sample_rate_hz=937.5)
+        ball_timestamp_ms = self.T_IMPACT + 1.0 + ball_lag_ms
+        return timeline, ball_timestamp_ms
+
+    def test_on_time_ball_keeps_the_plateau_pick(self, processor):
+        timeline, ball_ts = self._driver_shot(0.0)
+
+        club_speed, _ = processor.find_club_speed(timeline, self.BALL_SPEED, ball_ts)
+
+        assert club_speed == pytest.approx(108.0)
+
+    @pytest.mark.parametrize("ball_lag_ms", [16.0, 20.0])
+    def test_delayed_ball_falls_back_to_the_credible_band(self, processor, ball_lag_ms):
+        timeline, ball_ts = self._driver_shot(ball_lag_ms)
+
+        club_speed, club_ts = processor.find_club_speed(timeline, self.BALL_SPEED, ball_ts)
+
+        legacy_speed, legacy_ts = processor._find_club_speed_by_magnitude(
+            timeline, self.BALL_SPEED, ball_ts, 100.0
+        )
+        # Before the fix this window collapsed to ~42/25 mph — far below any
+        # plausible club speed. The guard must return the fallback instead.
+        assert club_speed == pytest.approx(legacy_speed)
+        assert club_ts == pytest.approx(legacy_ts)
+
+    @pytest.mark.parametrize("ball_lag_ms", [0.0, 4.0, 8.0, 12.0, 16.0, 20.0])
+    def test_club_speed_never_falls_below_the_credible_floor(self, processor, ball_lag_ms):
+        timeline, ball_ts = self._driver_shot(ball_lag_ms)
+
+        club_speed, _ = processor.find_club_speed(timeline, self.BALL_SPEED, ball_ts)
+
+        assert club_speed >= self.BALL_SPEED * processor.CLUB_PLAUSIBLE_CLUB_MIN_FRACTION
+
+    def test_impossible_plateau_without_fallback_is_kept(self, processor):
+        """With no magnitude candidate, a below-floor pick must not become None."""
+        ball_timestamp_ms = 30.0
+        readings = [
+            SpeedReading(50.0, 100.0, ball_timestamp_ms + relative_ms, "outbound")
+            for relative_ms in (-20.0, -18.0, -16.0, -14.0, -12.0, -10.0, -8.0, -6.0)
+        ]
+        readings.append(SpeedReading(100.0, 300.0, ball_timestamp_ms, "outbound"))
+        timeline = SpeedTimeline(readings=readings, sample_rate_hz=937.5)
+
+        club_speed, club_ts = processor.find_club_speed(
+            timeline, ball_speed_mph=100.0, ball_timestamp_ms=ball_timestamp_ms
+        )
+
+        # 50 mph sits below the 67% floor with no in-band magnitude candidate
+        # either; the plateau pick is the best available answer, so keep it
+        # instead of regressing to None.
+        assert club_speed == pytest.approx(50.0)
+
+
 class TestImpactEstimate:
     """Tests for OPS club-to-ball impact timing."""
 

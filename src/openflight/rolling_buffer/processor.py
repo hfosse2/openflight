@@ -92,6 +92,13 @@ class RollingBufferProcessor:
     CLUB_TERMINAL_START_MS = -2.5
     CLUB_TERMINAL_END_MS = 1.0
     CLUB_MAX_PLAUSIBLE_SPEED_MPH = 150.0
+    # Credible club-speed floor as a fraction of ball speed (a smash factor
+    # cap of ~1.49). The magnitude fallback defines its search band with this
+    # floor, and the plateau path sanity-checks against it: a delayed ball
+    # timestamp slides the plateau window off the club plateau and into the
+    # transition/post-impact region, collapsing the reported speed far below
+    # this floor (issue #309).
+    CLUB_PLAUSIBLE_CLUB_MIN_FRACTION = 0.67
     CLUB_SMOOTH_MERGE_TYPES = frozenset({ClubType.SW, ClubType.LW})
 
     # Spin detection via amplitude envelope demodulation.
@@ -1583,6 +1590,17 @@ class RollingBufferProcessor:
         if plateau_pick.speed_mph > ball_speed_mph * self.CLUB_BALL_CONTAMINATION_RATIO:
             return legacy_speed, legacy_timestamp
 
+        # A delayed ball timestamp slides this window off the club plateau and
+        # into the transition/post-impact region, collapsing the reported speed
+        # far below any credible club speed (issue #309). The magnitude
+        # fallback searches the same credibility band, so when it has a
+        # candidate there, trust it over an impossible plateau pick.
+        if (
+            plateau_pick.speed_mph < ball_speed_mph * self.CLUB_PLAUSIBLE_CLUB_MIN_FRACTION
+            and legacy_speed is not None
+        ):
+            return legacy_speed, legacy_timestamp
+
         return plateau_pick.speed_mph, plateau_pick.timestamp_ms
 
     @staticmethod
@@ -1599,15 +1617,15 @@ class RollingBufferProcessor:
             ),
         )
 
-    @staticmethod
     def _find_club_speed_by_magnitude(
+        self,
         timeline: SpeedTimeline,
         ball_speed_mph: float,
         ball_timestamp_ms: float,
         max_window_ms: float,
     ) -> Tuple[Optional[float], Optional[float]]:
         """Provide a conservative fallback when no usable branch exists."""
-        min_club = ball_speed_mph * 0.67
+        min_club = ball_speed_mph * self.CLUB_PLAUSIBLE_CLUB_MIN_FRACTION
         max_club = ball_speed_mph * 0.85
 
         # Get readings at or before ball timestamp (covers software trigger
@@ -1917,36 +1935,52 @@ class RollingBufferProcessor:
                 from .club_speed_diagnostics import diagnose_club_speed
 
                 diagnostic = diagnose_club_speed(
-                    self, timeline, ball_speed_mph, ball_timestamp_ms,
-                    capture, club_type, current_mph=club_speed_mph, impact=impact,
+                    self,
+                    timeline,
+                    ball_speed_mph,
+                    ball_timestamp_ms,
+                    capture,
+                    club_type,
+                    current_mph=club_speed_mph,
+                    impact=impact,
                 )
                 logger.info(
                     "[CLUB-SHADOW] status=%s agreement=%s three_way=%s "
                     "spread=%s current=%s legacy=%s tracker=%s transition=%s "
                     "review=%s ball_trigger_delay_ms=%s points=%d",
-                    diagnostic.status, diagnostic.agreement,
-                    diagnostic.three_way_agreement, diagnostic.three_way_spread_mph,
-                    diagnostic.current_mph, diagnostic.legacy_mph,
-                    diagnostic.tracker_mph, diagnostic.impact_transition_mph,
+                    diagnostic.status,
+                    diagnostic.agreement,
+                    diagnostic.three_way_agreement,
+                    diagnostic.three_way_spread_mph,
+                    diagnostic.current_mph,
+                    diagnostic.legacy_mph,
+                    diagnostic.tracker_mph,
+                    diagnostic.impact_transition_mph,
                     diagnostic.review_candidate_mph,
-                    diagnostic.ball_trigger_delay_ms, diagnostic.tracker_points,
+                    diagnostic.ball_trigger_delay_ms,
+                    diagnostic.tracker_points,
                 )
                 from .club_speed_stage4 import classify as classify_recovery
 
-                decision = classify_recovery({
-                    "current_mph": diagnostic.current_mph,
-                    "measured_ball_mph": ball_speed_mph,
-                    "legacy_mph": diagnostic.legacy_mph,
-                    "tracker_mph": diagnostic.tracker_mph,
-                    "transition_mph": diagnostic.impact_transition_mph,
-                    "ball_trigger_delay_ms": diagnostic.ball_trigger_delay_ms,
-                })
+                decision = classify_recovery(
+                    {
+                        "current_mph": diagnostic.current_mph,
+                        "measured_ball_mph": ball_speed_mph,
+                        "legacy_mph": diagnostic.legacy_mph,
+                        "tracker_mph": diagnostic.tracker_mph,
+                        "transition_mph": diagnostic.impact_transition_mph,
+                        "ball_trigger_delay_ms": diagnostic.ball_trigger_delay_ms,
+                    }
+                )
                 logger.info(
                     "[CLUB-STAGE4] classification=%s evidence=%s candidate=%s "
                     "terminal=%s delta=%s three_way=%s (advisory only)",
-                    decision.classification, decision.evidence,
-                    decision.candidate_mph, decision.terminal_agreement,
-                    decision.terminal_difference_mph, decision.three_way_agreement,
+                    decision.classification,
+                    decision.evidence,
+                    decision.candidate_mph,
+                    decision.terminal_agreement,
+                    decision.terminal_difference_mph,
+                    decision.three_way_agreement,
                 )
             except Exception:
                 logger.exception("[CLUB-SHADOW] diagnostic failed; original speed unchanged")
