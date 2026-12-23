@@ -71,6 +71,55 @@ def test_apply_club_selection_rejects_unknown_club(monkeypatch):
     assert monitor.clubs == []
 
 
+def test_apply_club_selection_accepts_gspro_openconnect_codes(monkeypatch):
+    """A simulator club relay forwards raw GSPro OpenConnect codes; they must resolve.
+
+    GSPro sends letter-first codes (DR, W3, I7, PW ...); the relay posts them verbatim
+    to /api/club, so the selection logic has to understand them, not just ClubType values.
+    """
+    monitor = _Monitor()
+    monkeypatch.setattr(server_module, "monitor", monitor)
+
+    for code, expected in [
+        ("DR", "driver"),
+        ("W3", "3-wood"),
+        ("I7", "7-iron"),
+        ("H5", "5-hybrid"),
+        ("PW", "pw"),
+        ("LW", "lw"),
+    ]:
+        monitor.clubs.clear()
+        response, status = server_module.apply_club_selection({"club": code})
+        assert status == 200, code
+        assert response == {"status": "applied", "club": expected}, code
+        assert monitor.clubs == [ClubType(expected)], code
+        assert server_module.active_club is ClubType(expected), code
+
+
+def test_apply_club_selection_rejects_gspro_putter_code(monkeypatch):
+    """The putter code PT maps to UNKNOWN and is not a selectable club."""
+    monitor = _Monitor()
+    monkeypatch.setattr(server_module, "monitor", monitor)
+
+    response, status = server_module.apply_club_selection({"club": "PT"})
+
+    assert status == 400
+    assert "Unknown club" in response["error"]
+    assert monitor.clubs == []
+
+
+def test_network_club_endpoint_accepts_gspro_codes(monkeypatch):
+    """The HTTP path a club relay uses: POST /api/club with a raw GSPro code."""
+    monitor = _Monitor()
+    monkeypatch.setattr(server_module, "monitor", monitor)
+
+    response = server_module.app.test_client().post("/api/club", json={"club": "I7"})
+
+    assert response.status_code == 200
+    assert response.get_json() == {"status": "applied", "club": "7-iron"}
+    assert monitor.clubs == [ClubType.IRON_7]
+
+
 def test_network_club_endpoint_uses_shared_selection_logic(monkeypatch):
     monitor = _Monitor()
     monkeypatch.setattr(server_module, "monitor", monitor)

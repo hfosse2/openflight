@@ -42,6 +42,7 @@ from .clubs.physics import (
     get_club_physics,
     get_club_simulation_profile,
 )
+from .gspro.state import gspro_code_to_club
 from .launch_monitor import SPIN_CONFIDENCE_HIGH, SPIN_CONFIDENCE_RELIABLE, Shot, summarize_shots
 from .ops243 import (
     UART_BAUD_COMMANDS,
@@ -1110,15 +1111,32 @@ def apply_iwr6843_orientation_calibration(payload):  # pylint: disable=too-many-
     return response, 200
 
 
+def _resolve_club(club_name):
+    """Resolve a club selection to a ``ClubType``, or ``None`` when it matches nothing.
+
+    Accepts both direct ``ClubType`` values (``"7-iron"``, ``"driver"``) and GSPro
+    OpenConnect club codes (``"I7"``, ``"DR"``, ``"W3"``), so a simulator club relay
+    can forward the raw GSPro code without a second mapping layer. A GSPro code that
+    maps to ``UNKNOWN`` (the putter ``"PT"``, or an unrecognised code) yields ``None``
+    so the caller reports it as an unknown club.
+    """
+    if not isinstance(club_name, str):
+        return None
+    try:
+        return ClubType(club_name)
+    except (TypeError, ValueError):
+        pass
+    mapped = gspro_code_to_club(club_name)
+    return None if mapped is ClubType.UNKNOWN else mapped
+
+
 def apply_club_selection(payload):
     """Set the club used to tag and process future shots."""
     global active_club  # pylint: disable=global-statement
     if not isinstance(payload, dict):
         return {"error": "Club selection must be a JSON object"}, 400
-    club_name = payload.get("club")
-    try:
-        club = ClubType(club_name)
-    except (TypeError, ValueError):
+    club = _resolve_club(payload.get("club"))
+    if club is None:
         valid = ", ".join(item.value for item in ClubType if item is not ClubType.UNKNOWN)
         return {"error": f"Unknown club; choose one of: {valid}"}, 400
     if club is ClubType.UNKNOWN:
@@ -1258,8 +1276,6 @@ def api_screen_sleep():
     except OSError:
         logger.exception("[SERVER] Unable to switch off screen")
         return jsonify({"error": "Unable to control backlight"}), 500
-
-
 
 
 @app.route("/api/shutdown", methods=["POST"])
@@ -2453,7 +2469,9 @@ _manual_radar_recovery_lock = threading.Lock()
 @socketio.on("reinitialize_radar")
 def handle_reinitialize_radar():
     """Operator-requested OPS recovery; sound-trigger mode only, no flash writes."""
-    from .rolling_buffer.monitor import RollingBufferMonitor  # pylint: disable=import-outside-toplevel
+    from .rolling_buffer.monitor import (
+        RollingBufferMonitor,  # pylint: disable=import-outside-toplevel
+    )
 
     if mock_mode or not isinstance(monitor, RollingBufferMonitor):
         return {"ok": False, "message": "Recovery requires a real rolling-buffer radar"}
