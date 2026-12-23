@@ -13,6 +13,7 @@ from openflight.power import (
     PowerState,
     create_power_reader,
 )
+from openflight.power.providers.geekworm import read_fuel_gauge
 
 
 class FakeBus:
@@ -77,7 +78,7 @@ def test_reader_releases_i2c_and_gpio_resources_once():
     assert ac_input.closed is True
 
 
-def test_reader_treats_gpio6_as_active_high_with_a_fail_safe_pull_down(monkeypatch):
+def test_reader_treats_gpio6_as_active_high_with_a_fail_safe_pull_down(monkeypatch, tmp_path):
     created = {}
 
     class SpyInput(FakeInput):
@@ -94,10 +95,91 @@ def test_reader_treats_gpio6_as_active_high_with_a_fail_safe_pull_down(monkeypat
 
     reader = GeekwormPowerReader(
         bus=FakeBus({0x02: [0xC3, 0x00], 0x04: [50, 0]}),
+        power_supply_path=tmp_path,
     )
 
     assert created == {"pin": 6, "pull_up": False}
     assert reader.read().external_power is True
+
+
+def _mains_supply(root, *, online="1"):
+    charger = root / "charger"
+    charger.mkdir()
+    (charger / "type").write_text("Mains\n", encoding="ascii")
+    (charger / "online").write_text(f"{online}\n", encoding="ascii")
+    return root
+
+
+def test_reader_prefers_the_native_mains_supply_and_never_claims_gpio(tmp_path, monkeypatch):
+    # The geekworm-x120x overlay's kernel charger driver owns GPIO6, so a
+    # gpiozero claim fails with "GPIO busy". With a Mains power_supply
+    # present the reader must use sysfs and never touch the pin.
+    root = _mains_supply(tmp_path, online="1")
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("GPIO busy")
+
+    fake_gpiozero = ModuleType("gpiozero")
+    fake_gpiozero.DigitalInputDevice = _boom
+    monkeypatch.setitem(sys.modules, "gpiozero", fake_gpiozero)
+
+    reader = GeekwormPowerReader(
+        bus=FakeBus({0x02: [0xC3, 0x00], 0x04: [65, 128]}),
+        power_supply_path=root,
+    )
+
+    assert reader.read() == PowerSample(65.5, 3.9, True)
+    (root / "charger" / "online").write_text("0\n", encoding="ascii")
+    assert reader.read().external_power is False
+
+
+def test_read_fuel_gauge_decodes_the_shared_register_map():
+    bus = FakeBus({0x02: [0xC3, 0x00], 0x04: [65, 128]})
+
+    percent, volts = read_fuel_gauge(bus=bus)
+
+    assert percent == 65.5
+    assert volts == 3.9
+    assert bus.closed is False
+
+
+def test_read_fuel_gauge_closes_a_bus_it_owns(monkeypatch):
+    closed = []
+
+    class FakeSMBus:
+        def __init__(self, bus_number):
+            assert bus_number == 1
+
+        def read_i2c_block_data(self, address, register, length):
+            return {0x02: [0xC3, 0x00], 0x04: [65, 128]}[register]
+
+        def close(self):
+            closed.append(True)
+
+    fake_smbus2 = ModuleType("smbus2")
+    fake_smbus2.SMBus = FakeSMBus
+    monkeypatch.setitem(sys.modules, "smbus2", fake_smbus2)
+
+    percent, volts = read_fuel_gauge(1)
+
+    assert (percent, volts) == (65.5, 3.9)
+    assert closed == [True]
+
+
+def test_read_fuel_gauge_rejects_out_of_range_readings():
+    try:
+        read_fuel_gauge(bus=FakeBus({0x02: [0xFF, 0xF0], 0x04: [0, 0]}))
+    except OSError as error:
+        assert "voltage is invalid" in str(error)
+    else:
+        raise AssertionError("out-of-range voltage should fail")
+
+    try:
+        read_fuel_gauge(bus=FakeBus({0x02: [0, 0], 0x04: [200, 0]}))
+    except OSError as error:
+        assert "percentage is invalid" in str(error)
+    else:
+        raise AssertionError("out-of-range percentage should fail")
 
 
 def test_native_reader_discovers_linux_battery_and_mains_devices(tmp_path):

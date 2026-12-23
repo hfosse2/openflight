@@ -5,6 +5,10 @@
 set -euo pipefail
 
 POWER_SUPPLY_ROOT="${OPENFLIGHT_BATTERY_GUARD_POWER_SUPPLY_ROOT:-/sys/class/power_supply}"
+# I2C fuel-gauge fallback: the X1202/X1206 gauge is raw I2C, not a
+# power_supply device, so the guard decodes it through the repository venv
+# (same read path as the server). Override the interpreter for testing.
+GAUGE_BUS="${OPENFLIGHT_BATTERY_GUARD_GAUGE_BUS:-1}"
 MIN_PERCENT="${OPENFLIGHT_BATTERY_GUARD_MIN_PERCENT:-10}"
 MIN_MICROVOLTS="${OPENFLIGHT_BATTERY_GUARD_MIN_MICROVOLTS:-3400000}"
 CHECKS_NEEDED="${OPENFLIGHT_BATTERY_GUARD_CHECKS:-3}"
@@ -43,6 +47,32 @@ find_battery() {
         fi
     done
     return 1
+}
+
+# Prints "percent microvolts" decoded from the I2C fuel gauge, or fails when
+# the gauge or its reader is unavailable. Only consulted when no Battery
+# power_supply exists.
+read_fuel_gauge_i2c() {
+    local python_bin="${OPENFLIGHT_BATTERY_GUARD_VENV_PYTHON:-}"
+    local script_dir
+    local out
+    local pattern='^[0-9]+ [0-9]+$'
+
+    if [[ -z "$python_bin" ]]; then
+        script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+        python_bin="$script_dir/../../.venv/bin/python"
+    fi
+    [[ -x "$python_bin" ]] || return 1
+    out="$("$python_bin" -c '
+import sys
+
+from openflight.power.providers.geekworm import read_fuel_gauge
+
+percent, volts = read_fuel_gauge(int(sys.argv[1]))
+print(f"{int(percent)} {round(volts * 1_000_000)}")
+' "$GAUGE_BUS" 2>/dev/null)" || return 1
+    [[ "$out" =~ $pattern ]] || return 1
+    printf '%s\n' "$out"
 }
 
 # Prints 1 when any non-battery supply is online, 0 when every readable one is
@@ -87,6 +117,7 @@ stop_openflight_and_power_off() {
 main() {
     local battery
     local external
+    local gauge
     local percent
     local microvolts
     local low_count=0
@@ -104,6 +135,9 @@ main() {
         if battery="$(find_battery)"; then
             percent="$(read_int "$battery/capacity")" || percent=""
             microvolts="$(read_int "$battery/voltage_now")" || microvolts=""
+        elif gauge="$(read_fuel_gauge_i2c)"; then
+            percent="${gauge%% *}"
+            microvolts="${gauge##* }"
         fi
 
         if [[ -z "$external" ]]; then

@@ -247,10 +247,11 @@ To install it on its own:
 scripts/battery/install_battery_guard.sh
 ```
 
-It reads the battery through the I2C fuel gauge and the GPIO6 charger overlay
-that `scripts/battery/geekworm/setup.sh` configures, so run that first. The
-service can be installed before the reboot: until the driver loads it reads
-nothing and does nothing.
+It reads the battery through the kernel's power_supply devices, created by the
+I2C fuel gauge and the GPIO6 charger overlay that `scripts/battery/geekworm/setup.sh`
+configures, so run that first. When the Battery device is missing it decodes the
+raw I2C fuel gauge directly through the repository virtualenv, so the service can
+be installed before the reboot either way.
 
 Every 20 seconds the service reads the kernel's battery and charger devices.
 When external power is offline and the battery is at or below **10%** or
@@ -261,9 +262,10 @@ Pi then removes power. The voltage limit catches a fuel gauge that has not
 learned the cells yet; three readings ignore a brief dip under load.
 
 It does nothing while external power is connected, and it does not act when
-the battery or charger state cannot be read: a missing driver or poor pogo-pin
-contact therefore also disables the protection. OpenFlight's red `--` battery
-state is the warning for that.
+the battery or charger state cannot be read. A missing `max17040_battery`
+binding alone no longer disables the protection — the I2C fallback covers it
+— but poor pogo-pin contact or a dead gauge does. OpenFlight's red `--`
+battery state is the warning for that.
 
 Change the limits in `/etc/default/openflight-battery-guard`, then restart:
 
@@ -321,6 +323,17 @@ If the files are missing, confirm the overlays and reboot. If only the battery
 is missing, power down and reseat the pogo pins carrying GPIO2/GPIO3 I2C. If
 only charger state is wrong, inspect GPIO6/physical pin 31 contact and confirm
 the adapter is connected to the UPS input rather than the Pi USB-C socket.
+
+The `max17040_battery` probe can also lose a boot race and fail on its own:
+`dmesg` shows `max17040 1-0036: probe with driver max17040 failed with error
+-121` while the gauge still answers I2C. Rebind it without a reboot:
+
+```bash
+echo 1-0036 | sudo tee /sys/bus/i2c/drivers/max17040/bind
+```
+
+Until the binding is back, OpenFlight reads the gauge over I2C directly and
+the guard uses its I2C fallback; only the taskbar plugin stays blind.
 
 ### Raspberry Pi's Taskbar Says 0%
 
