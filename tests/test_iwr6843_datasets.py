@@ -231,3 +231,51 @@ def test_validate_dataset_reports_per_field_and_per_label_statistics(tmp_path):
     text = format_field_stats(results["all"], title="all")
     assert "ball_speed_mph" in text and "spin_rpm" not in text
     assert "(no field in common" in format_field_stats(field_stats([]), title="empty")
+
+
+def test_field_stats_percentiles_are_nearest_rank_over_absolute_errors():
+    from openflight.iwr6843.datasets import ReferenceError, field_stats
+
+    def err(value):
+        return ReferenceError({"vertical_launch_deg": value})
+
+    # Absolute errors sorted: 1, 2, 3, 4 (n=4) -> nearest-rank picks indices 1, 3, 3
+    stats = {s.field: s for s in field_stats([err(1.0), err(-2.0), err(3.0), err(-4.0)])}
+    vla = stats["vertical_launch_deg"]
+    assert vla.count == 4
+    assert vla.p50_abs == pytest.approx(2.0)
+    assert vla.p90_abs == pytest.approx(4.0)
+    assert vla.p95_abs == pytest.approx(4.0)
+
+    # Absolute errors 1..10 (n=10) -> nearest-rank picks indices 4, 8, 9
+    stats = {s.field: s for s in field_stats([err(v) for v in range(1, 11)])}
+    vla = stats["vertical_launch_deg"]
+    assert vla.p50_abs == pytest.approx(5.0)
+    assert vla.p90_abs == pytest.approx(9.0)
+    assert vla.p95_abs == pytest.approx(10.0)
+
+
+def test_field_stats_percentiles_for_single_shot_and_empty():
+    from openflight.iwr6843.datasets import ReferenceError, field_stats
+
+    single = {s.field: s for s in field_stats([ReferenceError({"ball_speed_mph": 5.0})])}
+    ball = single["ball_speed_mph"]
+    assert ball.count == 1
+    assert ball.p50_abs == pytest.approx(5.0)
+    assert ball.p90_abs == pytest.approx(5.0)
+    assert ball.p95_abs == pytest.approx(5.0)
+
+    empty = {s.field: s for s in field_stats([])}
+    assert empty["vertical_launch_deg"].count == 0
+    assert empty["vertical_launch_deg"].p50_abs is None
+    assert empty["vertical_launch_deg"].p90_abs is None
+    assert empty["vertical_launch_deg"].p95_abs is None
+
+
+def test_format_field_stats_shows_percentile_columns():
+    from openflight.iwr6843.datasets import ReferenceError, field_stats, format_field_stats
+
+    stats = field_stats([ReferenceError({"vertical_launch_deg": 2.0})])
+    text = format_field_stats(stats, title="all")
+    assert "p50" in text and "p90" in text and "p95" in text
+    assert "2.00" in text

@@ -245,7 +245,15 @@ class FieldStats:
     bias: float | None
     mae: float | None
     rmse: float | None
+    p50_abs: float | None
+    p90_abs: float | None
     p95_abs: float | None
+
+
+def _abs_percentile(absolute_sorted: Sequence[float], quantile: float) -> float:
+    """Nearest-rank percentile of the sorted absolute errors of one field."""
+    n = len(absolute_sorted)
+    return absolute_sorted[min(n - 1, int(math.ceil(quantile * n)) - 1)]
 
 
 def field_stats(errors: Iterable[ReferenceError]) -> list[FieldStats]:
@@ -258,7 +266,7 @@ def field_stats(errors: Iterable[ReferenceError]) -> list[FieldStats]:
     for name in REFERENCE_FIELDS:
         values = by_field.get(name, [])
         if not values:
-            out.append(FieldStats(name, 0, None, None, None, None))
+            out.append(FieldStats(name, 0, None, None, None, None, None, None))
             continue
         n = len(values)
         absolute = sorted(abs(v) for v in values)
@@ -269,7 +277,9 @@ def field_stats(errors: Iterable[ReferenceError]) -> list[FieldStats]:
                 sum(values) / n,
                 sum(absolute) / n,
                 math.sqrt(sum(v * v for v in values) / n),
-                absolute[min(n - 1, int(math.ceil(0.95 * n)) - 1)],
+                _abs_percentile(absolute, 0.50),
+                _abs_percentile(absolute, 0.90),
+                _abs_percentile(absolute, 0.95),
             )
         )
     return out
@@ -390,12 +400,17 @@ def measure_logged(shot: DatasetShot, *, vla_source: str = "displayed") -> dict[
 
 
 def format_field_stats(stats: Sequence[FieldStats], *, title: str) -> str:
-    lines = [f"== {title}", f"{'field':<24} {'n':>4} {'bias':>8} {'mae':>7} {'rmse':>7} {'p95':>7}"]
+    lines = [
+        f"== {title}",
+        f"{'field':<24} {'n':>4} {'bias':>8} {'mae':>7} {'rmse':>7} "
+        f"{'p50':>7} {'p90':>7} {'p95':>7}",
+    ]
     for s in stats:
         if s.count == 0:
             continue
         lines.append(
-            f"{s.field:<24} {s.count:>4} {s.bias:>+8.2f} {s.mae:>7.2f} {s.rmse:>7.2f} {s.p95_abs:>7.2f}"
+            f"{s.field:<24} {s.count:>4} {s.bias:>+8.2f} {s.mae:>7.2f} {s.rmse:>7.2f} "
+            f"{s.p50_abs:>7.2f} {s.p90_abs:>7.2f} {s.p95_abs:>7.2f}"
         )
     if len(lines) == 2:
         lines.append("(no field in common with the reference)")
