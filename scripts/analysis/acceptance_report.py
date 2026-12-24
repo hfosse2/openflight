@@ -8,8 +8,9 @@ Reports the §14.4 stage funnel (reference shots, OPS shots, triggers, matched
 captures, valid full dumps), the §5.3 end-to-end coverage per metric, the
 estimator coverage over valid full dumps, the radar-sourced angle error
 statistics (bias, MAE, RMSE, P50/P90/P95, sign correctness, straight-shot
-bias), and the non-shot false-acceptance control, with missing-oracle values
-accounted separately. Read-only: no radar, no UART, no dump files opened.
+bias), the non-shot false-acceptance control, and the host-vs-onboard
+paired common-subset comparison, with missing-oracle values accounted
+separately. Read-only: no radar, no UART, no dump files opened.
 
 Coverage definitions (frozen with the reviewer):
 
@@ -31,8 +32,9 @@ per-shot acceptance flags come from the logged block that reference_build
 derives once. Angle errors score only shots whose displayed source is
 "radar", per metric, overall and per club group. The false-acceptance
 control counts published and estimator ghosts on practice swings. The
-paired common-subset comparison and bootstrap intervals are later §14.4
-slices.
+host-vs-onboard comparison scores the shots both estimators accepted, so
+differing coverage cannot flatter either one. Bootstrap intervals are a
+later §14.4 slice.
 """
 
 from __future__ import annotations
@@ -245,6 +247,62 @@ def sign_and_straight(pairing: rb.Pairing) -> dict:
     }
 
 
+def paired_comparison(pairing: rb.Pairing) -> dict:
+    """Host vs onboard on the paired common subset (§5.3, §14.3): the shots
+    both estimators accepted for one metric, so differing coverage cannot
+    artificially improve either estimator's error. Per-estimator errors need
+    an oracle value and are counted against it; the onboard-minus-host delta
+    needs none. Practice swings are excluded, as in every other accuracy
+    cohort. Each block's rows use the metric's own field name; the delta is
+    the per-shot onboard value minus the host value."""
+    real = [(shot, tm) for shot, tm in pairing.pairs if not shot.logged.get("practice_swing")]
+    result: dict = {}
+    for field, metric_key, host_key, onboard_ok, host_ok, oracle_deg in (
+        (
+            "vertical_launch_deg",
+            "onboard_vla_metric",
+            "lcmf_vla_deg",
+            "onboard_vla_accepted",
+            "host_vla_accepted",
+            lambda tm: tm.vertical_launch_deg,
+        ),
+        (
+            "horizontal_launch_deg",
+            "onboard_hla_metric",
+            "host_hla_deg",
+            "onboard_hla_accepted",
+            "host_hla_accepted",
+            lambda tm: tm.horizontal_launch_deg,
+        ),
+    ):
+        common = 0
+        missing_oracle = 0
+        errors: dict[str, list[ReferenceError]] = {"onboard": [], "host": [], "delta": []}
+        for shot, tm in real:
+            logged = shot.logged
+            if not (logged.get(onboard_ok) and logged.get(host_ok)):
+                continue
+            common += 1
+            onboard_value = (logged.get(metric_key) or {}).get("value")
+            host_value = logged.get(host_key)
+            errors["delta"].append(ReferenceError({field: onboard_value - host_value}))
+            truth = oracle_deg(tm)
+            if truth is None:
+                missing_oracle += 1
+                continue
+            errors["onboard"].append(ReferenceError({field: onboard_value - truth}))
+            errors["host"].append(ReferenceError({field: host_value - truth}))
+        result[field] = {
+            "common": common,
+            "scored": common - missing_oracle,
+            "missing_oracle": missing_oracle,
+            "onboard": [asdict(stats) for stats in field_stats(errors["onboard"])],
+            "host": [asdict(stats) for stats in field_stats(errors["host"])],
+            "delta": [asdict(stats) for stats in field_stats(errors["delta"])],
+        }
+    return result
+
+
 def build_report(session_path: Path, oracle_path: Path, *, match_window_s: float) -> dict:
     """Pair the session with the oracle export and account every shot."""
     entries, malformed = load_entries(session_path)
@@ -279,6 +337,7 @@ def build_report(session_path: Path, oracle_path: Path, *, match_window_s: float
             "sign_straight": sign_and_straight(pairing),
         },
         "false_acceptance": asdict(false_acceptance(shot_flag_records(session_shots))),
+        "paired_comparison": paired_comparison(pairing),
     }
 
 
@@ -365,6 +424,24 @@ def format_report(report: dict) -> str:
         f" HLA {ghosts['onboard_hla_accepted']};"
         f" host VLA {ghosts['host_vla_accepted']}, HLA {ghosts['host_hla_accepted']}",
     ]
+    lines += ["", "host vs onboard, paired common subset (both estimators accepted):"]
+    for field, block in report["paired_comparison"].items():
+        lines.append(
+            f"  {field}: common {block['common']}, scored {block['scored']},"
+            f" missing oracle {block['missing_oracle']}"
+        )
+        if block["common"]:
+            for label, title in (
+                ("onboard", "onboard error vs oracle"),
+                ("host", "host error vs oracle"),
+                ("delta", "delta: onboard minus host"),
+            ):
+                lines.append(
+                    format_field_stats(
+                        [FieldStats(**row) for row in block[label]],
+                        title=f"  {field} {title}",
+                    )
+                )
     if report["malformed_lines"]:
         lines.append(f"malformed lines skipped: {report['malformed_lines']}")
     return "\n".join(lines)

@@ -102,6 +102,7 @@ def session_log(path: Path, shots: list[dict], *, start: dict | None = None) -> 
                         "tracker_quality": shot.get("quality", "ok"),
                         "horizontal_deg": shot.get("host_hla"),
                         "horizontal_status": shot.get("host_hla_status"),
+                        "horizontal_confidence": shot.get("host_hla_confidence"),
                         "components_deg": {
                             "channel_two8_deg": shot.get("two8", 16.0),
                             "channel_four4_path_tdm_deg": shot.get("four4", 18.0),
@@ -252,6 +253,11 @@ def test_load_session_joins_capture_and_logs_live_values(tmp_path):
     assert shot.logged["displayed_vla_source"] is None
     assert shot.logged["displayed_hla_source"] is None
     assert shot.logged["practice_swing"] is False
+    assert shot.logged["host_hla_deg"] is None
+    assert shot.logged["host_hla_status"] is None
+    assert shot.logged["host_hla_confidence"] is None
+    assert shot.logged["onboard_vla_metric"] == {}
+    assert shot.logged["onboard_hla_metric"] == {}
     assert shot.logged["onboard_vla_accepted"] is False
     assert shot.logged["host_vla_accepted"] is True
     assert shot.logged["host_hla_accepted"] is False
@@ -286,6 +292,7 @@ def test_logged_carries_per_angle_sources_practice_and_acceptance(tmp_path):
                 },
                 "host_hla": -0.5,
                 "host_hla_status": "hlcmf_v1_accepted",
+                "host_hla_confidence": 0.9,
             },
             {
                 "number": 2,
@@ -307,10 +314,17 @@ def test_logged_carries_per_angle_sources_practice_and_acceptance(tmp_path):
     assert first.logged["onboard_hla_accepted"] is False  # tee fallback withheld
     assert first.logged["host_vla_accepted"] is True
     assert first.logged["host_hla_accepted"] is True
+    assert first.logged["onboard_vla_metric"]["value"] == 15.0
+    assert first.logged["onboard_hla_metric"]["fallback"] is True
+    assert first.logged["host_hla_deg"] == -0.5
+    assert first.logged["host_hla_status"] == "hlcmf_v1_accepted"
+    assert first.logged["host_hla_confidence"] == 0.9
     assert second.logged["practice_swing"] is True
     assert second.logged["onboard_vla_accepted"] is False  # invalid verdict
+    assert second.logged["onboard_vla_metric"] == {}
     assert second.logged["host_vla_accepted"] is False  # no capture, no host measurement
     assert second.logged["host_hla_accepted"] is False
+    assert second.logged["host_hla_deg"] is None
 
 
 def test_practice_swing_counts_capture_only_no_ball_decision(tmp_path):

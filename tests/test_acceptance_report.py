@@ -284,6 +284,91 @@ FALSE_ACCEPTANCE_ORACLE = [
     (3, "2026-12-10T19:00:40.000Z", "7 Iron", 102.0, 76.0, "1.0 R", "16.0"),
 ]
 
+PAIRED_COMPARISON_SHOTS = [
+    {
+        "number": 1,
+        "seconds": 0,
+        "ball": 100.0,
+        "capture": "pc_001.l3dump",
+        "vla_source": "radar",
+        "hla_source": "radar",
+        "onboard": {
+            "verdict": "valid",
+            "metrics": {
+                "vertical_launch": {"value": 15.0, "implausible": False, "fallback": False},
+                "horizontal_launch": {"value": -1.0, "implausible": False, "fallback": False},
+            },
+        },
+        "lcmf_status": "accepted",
+        "lcmf": 17.0,
+        "host_hla": -0.5,
+        "host_hla_status": "hlcmf_v1_accepted",
+    },
+    {
+        "number": 2,
+        "seconds": 20,
+        "ball": 95.0,
+        "capture": "pc_002.l3dump",
+        "vla_source": "radar",
+        "hla_source": "radar",
+        "onboard": {
+            "verdict": "valid",
+            "metrics": {
+                "vertical_launch": {"value": 14.0, "implausible": False, "fallback": False},
+                "horizontal_launch": {"value": -2.0, "implausible": False, "fallback": False},
+            },
+        },
+        "lcmf_status": "accepted",
+        "lcmf": 13.0,
+        "host_hla": -1.5,
+        "host_hla_status": "hlcmf_v1_accepted",
+    },
+    {
+        "number": 3,
+        "seconds": 40,
+        "ball": 102.0,
+        "capture": "pc_003.l3dump",
+        "vla_source": "estimated",
+        "hla_source": "estimated",
+        "onboard": {
+            "verdict": "valid",
+            "metrics": {
+                "vertical_launch": {"value": 16.0, "implausible": False, "fallback": False},
+                "horizontal_launch": {"value": -1.0, "implausible": False, "fallback": False},
+            },
+        },
+        "lcmf_status": "hlcmf_v1_low_coherence",
+        "lcmf": None,
+    },
+    {
+        "number": 4,
+        "seconds": 60,
+        "ball": 70.0,
+        "practice": True,
+        "capture": "pc_004.l3dump",
+        "vla_source": "radar",
+        "hla_source": "radar",
+        "onboard": {
+            "verdict": "valid",
+            "metrics": {
+                "vertical_launch": {"value": 16.0, "implausible": False, "fallback": False},
+                "horizontal_launch": {"value": -1.0, "implausible": False, "fallback": False},
+            },
+        },
+        "lcmf_status": "accepted",
+        "lcmf": 15.0,
+        "host_hla": -0.5,
+        "host_hla_status": "hlcmf_v1_accepted",
+    },
+]
+
+PAIRED_COMPARISON_ORACLE = [
+    (1, "2026-12-10T19:00:00.000Z", "7 Iron", 100.0, 75.0, "1.0 R", "18.0"),
+    (2, "2026-12-10T19:00:20.000Z", "7 Iron", 95.0, 70.0, "", "12.0"),
+    (3, "2026-12-10T19:00:40.000Z", "7 Iron", 102.0, 76.0, "1.0 R", "16.0"),
+    (4, "2026-12-10T19:01:00.000Z", "7 Iron", 70.0, 66.0, "1.0 R", "14.0"),
+]
+
 
 def cohort(tool, tmp_path):
     """The fixture session and oracle, paired, as one report dict."""
@@ -624,6 +709,66 @@ class TestFalseAcceptanceControl:
         text = tool.format_report(tool.build_report(session, oracle, match_window_s=3.0))
         assert "non-shot false acceptance" in text
         assert "practice swings" in text
+
+
+class TestPairedComparison:
+    def _comparison(self, tool, tmp_path) -> dict:
+        session = session_log(tmp_path / "pc.jsonl", PAIRED_COMPARISON_SHOTS)
+        oracle = swingsync(tmp_path / "pc.csv", PAIRED_COMPARISON_ORACLE)
+        return tool.build_report(session, oracle, match_window_s=3.0)["paired_comparison"]
+
+    def test_common_subset_scores_both_estimators_and_the_delta(self, tool, tmp_path):
+        """The subset is the shots both estimators accepted: shot 3's host
+        rejection and shot 4's practice flag drop out; shot 2's blank oracle
+        HLA is missing-oracle, not an error."""
+        comparison = self._comparison(tool, tmp_path)
+        vla = comparison["vertical_launch_deg"]
+        assert (vla["common"], vla["scored"], vla["missing_oracle"]) == (2, 2, 0)
+        onboard = next(row for row in vla["onboard"] if row["field"] == "vertical_launch_deg")
+        host = next(row for row in vla["host"] if row["field"] == "vertical_launch_deg")
+        delta = next(row for row in vla["delta"] if row["field"] == "vertical_launch_deg")
+        assert (onboard["count"], onboard["bias"], onboard["mae"]) == (
+            2,
+            pytest.approx(-0.5),
+            pytest.approx(2.5),
+        )
+        assert (host["count"], host["bias"], host["mae"]) == (
+            2,
+            pytest.approx(0.0),
+            pytest.approx(1.0),
+        )
+        assert (delta["count"], delta["bias"], delta["mae"]) == (
+            2,
+            pytest.approx(-0.5),
+            pytest.approx(1.5),
+        )
+        hla = comparison["horizontal_launch_deg"]
+        assert (hla["common"], hla["scored"], hla["missing_oracle"]) == (2, 1, 1)
+        hla_onboard = next(row for row in hla["onboard"] if row["field"] == "horizontal_launch_deg")
+        hla_host = next(row for row in hla["host"] if row["field"] == "horizontal_launch_deg")
+        hla_delta = next(row for row in hla["delta"] if row["field"] == "horizontal_launch_deg")
+        assert hla_onboard["bias"] == pytest.approx(-2.0)
+        assert hla_host["bias"] == pytest.approx(-1.5)
+        assert hla_delta["bias"] == pytest.approx(-0.5)
+
+    def test_no_common_subset_is_all_zeros(self, tool, tmp_path):
+        """No shot has both estimators accepting: every block is zero."""
+        session = session_log(tmp_path / "pc2.jsonl", [PAIRED_COMPARISON_SHOTS[2]])
+        oracle = swingsync(tmp_path / "pc2.csv", PAIRED_COMPARISON_ORACLE[:1])
+        comparison = tool.build_report(session, oracle, match_window_s=3.0)["paired_comparison"]
+        for block in comparison.values():
+            assert (block["common"], block["scored"], block["missing_oracle"]) == (0, 0, 0)
+            assert all(
+                row["count"] == 0 for row in block["onboard"] + block["host"] + block["delta"]
+            )
+
+    def test_format_report_includes_paired_comparison(self, tool, tmp_path):
+        session = session_log(tmp_path / "pc.jsonl", PAIRED_COMPARISON_SHOTS)
+        oracle = swingsync(tmp_path / "pc.csv", PAIRED_COMPARISON_ORACLE)
+        text = tool.format_report(tool.build_report(session, oracle, match_window_s=3.0))
+        assert "host vs onboard" in text
+        assert "onboard error vs oracle" in text
+        assert "delta: onboard minus host" in text
 
 
 class TestMain:

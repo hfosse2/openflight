@@ -360,12 +360,17 @@ LOGGED_FIELDS = (
     "onboard_hla_accepted",
     "host_vla_accepted",  # host LCMF-v1 accepted the track (logged with --debug only)
     "host_hla_accepted",
+    "host_hla_deg",  # host HLA value, status and coherence (§14.3 comparisons)
+    "host_hla_status",
+    "host_hla_confidence",
     "lcmf_status",  # host LCMF-v1 (logged with --debug only)
     "lcmf_vla_deg",
     "lcmf_tracker_quality",
     "lcmf_channels_deg",  # {"channel_two8_deg": ..., "channel_four4_path_tdm_deg": ...}
     "onboard_verdict",  # the board's shot result
     "onboard_ball_points",
+    "onboard_vla_metric",  # the board's full per-metric view; value gated by *_accepted
+    "onboard_hla_metric",
     "fire_source",
     "fire_cause",
     "club_setting",  # the club the kiosk was set to, which may not be the club hit
