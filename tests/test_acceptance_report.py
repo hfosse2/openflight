@@ -97,9 +97,8 @@ def session_log(path: Path, shots: list[dict], *, triggers: int = 0) -> Path:
     return path
 
 
-# One cohort exercising every accounting branch: a fully published shot, an
-# estimated shot with an invalid dump, a shot missing its oracle HLA, a
-# practice swing with no capture, and an unpaired oracle shot.
+# One cohort per accounting branch: published, invalid dump, missing oracle
+# HLA, practice swing, unpaired oracle shot.
 SHOTS = [
     {
         "number": 1,
@@ -157,10 +156,43 @@ SHOTS = [
 ORACLE = [
     (1, "2026-12-10T19:00:00.000Z", "7 Iron", 100.0, 75.0, "1.0 R", "18.0"),
     (2, "2026-12-10T19:00:20.000Z", "7 Iron", 95.0, 70.0, "2.5 L", "14.0"),
-    # Shot 3's HLA cell is blank: a missing oracle value, not a radar failure.
     (3, "2026-12-10T19:00:40.000Z", "7 Iron", 102.0, 76.0, "", "16.0"),
-    # Shot 4's oracle shot never pairs with a session shot.
     (4, "2026-12-10T19:01:00.000Z", "7 Iron", 88.0, 66.0, "0.5 R", "12.0"),
+]
+
+# Sign miss (oracle +4.5 vs displayed -4.0), a straight shot (+1.0), and a
+# dead-zone shot (-2.5, between the 2 deg and 3 deg thresholds).
+SIGN_STRAIGHT_SHOTS = [
+    {
+        "number": 1,
+        "seconds": 0,
+        "ball": 100.0,
+        "hla": -4.0,
+        "vla_source": "radar",
+        "hla_source": "radar",
+    },
+    {
+        "number": 2,
+        "seconds": 20,
+        "ball": 95.0,
+        "hla": 2.0,
+        "vla_source": "radar",
+        "hla_source": "radar",
+    },
+    {
+        "number": 3,
+        "seconds": 40,
+        "ball": 102.0,
+        "hla": -2.5,
+        "vla_source": "estimated",
+        "hla_source": "radar",
+    },
+]
+
+SIGN_STRAIGHT_ORACLE = [
+    (1, "2026-12-10T19:00:00.000Z", "7 Iron", 100.0, 75.0, "4.5 R", "18.0"),
+    (2, "2026-12-10T19:00:20.000Z", "7 Iron", 95.0, 70.0, "1.0 R", "14.0"),
+    (3, "2026-12-10T19:00:40.000Z", "7 Iron", 102.0, 76.0, "2.5 L", "16.0"),
 ]
 
 
@@ -240,44 +272,151 @@ class TestPairingAndFunnel:
 
 class TestEndToEndCoverage:
     def test_eligible_published_and_missing_oracle(self, tool, tmp_path):
+        """The frozen §5.3 denominator: real shots with an oracle value are
+        eligible; only radar-sourced displayed angles publish."""
         end = cohort(tool, tmp_path)["end_to_end"]
         assert end["practice_excluded"] == 1
-        # VLA: shots 1-3 plus the unpaired oracle shot are eligible; the
-        # estimated and camera-free radar sources publish two of them.
         assert end["vla"]["eligible"] == 4
         assert end["vla"]["published"] == 2
         assert end["vla"]["missing_oracle"] == 0
         assert end["vla"]["ratio"] == pytest.approx(0.5)
-        # HLA: shot 3's oracle cell is blank; only shot 1 displays radar.
         assert end["hla"]["eligible"] == 3
         assert end["hla"]["published"] == 1
         assert end["hla"]["missing_oracle"] == 1
         assert end["hla"]["ratio"] == pytest.approx(1 / 3)
 
     def test_empty_oracle_gives_none_ratios(self, tool, tmp_path):
+        """No oracle: nothing is eligible, but the valid dumps still exist."""
         session = session_log(tmp_path / "session_y.jsonl", SHOTS)
         oracle = swingsync(tmp_path / "empty.csv", [])
         report = tool.build_report(session, oracle, match_window_s=3.0)
         assert report["funnel"]["reference_shots"] == 0
         assert report["end_to_end"]["vla"]["ratio"] is None
         assert report["end_to_end"]["hla"]["ratio"] is None
-        # Valid-capture coverage is oracle-independent: the valid dumps exist
-        # even with no oracle to pair against.
         assert report["valid_capture"]["valid_dumps"] == 2
 
 
 class TestValidCaptureCoverage:
     def test_accepted_over_valid_dumps(self, tool, tmp_path):
+        """Shot 1 accepts everything; shot 3's onboard VLA is a tee fallback
+        and its host measurement was never logged (--debug off)."""
         valid = cohort(tool, tmp_path)["valid_capture"]
         assert valid["valid_dumps"] == 2  # shots 1 and 3; shot 2's dump is short
-        # Shot 1 accepts everything; shot 3's onboard VLA is a tee fallback
-        # and its host measurement was never logged (--debug off).
         assert valid["onboard_vla"]["accepted"] == 1
         assert valid["onboard_hla"]["accepted"] == 2
         assert valid["host_vla"]["accepted"] == 1
         assert valid["host_hla"]["accepted"] == 1
         assert valid["onboard_vla"]["ratio"] == pytest.approx(0.5)
         assert valid["onboard_hla"]["ratio"] == pytest.approx(1.0)
+
+
+class TestErrorStatistics:
+    def test_error_records_score_only_radar_sources(self, tool):
+        """Radar sources score per metric; a radar source with no displayed
+        value scores nothing."""
+        shots = [
+            rb.SessionShot(
+                session_id="s",
+                number=1,
+                time_local=T0,
+                ball_speed_mph=100.0,
+                capture=None,
+                tee_bin=None,
+                logged={
+                    "displayed_vla_deg": 19.0,
+                    "displayed_hla_deg": -1.0,
+                    "displayed_vla_source": "radar",
+                    "displayed_hla_source": "camera",
+                },
+            ),
+            rb.SessionShot(
+                session_id="s",
+                number=2,
+                time_local=T0,
+                ball_speed_mph=95.0,
+                capture=None,
+                tee_bin=None,
+                logged={
+                    "displayed_vla_deg": 15.0,
+                    "displayed_hla_deg": 2.0,
+                    "displayed_vla_source": "estimated",
+                    "displayed_hla_source": "radar",
+                },
+            ),
+            rb.SessionShot(
+                session_id="s",
+                number=3,
+                time_local=T0,
+                ball_speed_mph=90.0,
+                capture=None,
+                tee_bin=None,
+                logged={
+                    "displayed_vla_deg": None,
+                    "displayed_hla_deg": None,
+                    "displayed_vla_source": "radar",
+                    "displayed_hla_source": "radar",
+                },
+            ),
+        ]
+        tms = [
+            rb.TrackmanShot(
+                number=n,
+                time_utc=T0,
+                club="7 Iron",
+                ball_speed_mph=ball,
+                club_speed_mph=75.0,
+                vertical_launch_deg=vla,
+                horizontal_launch_deg=hla,
+                spin_rpm=None,
+                club_path_deg=None,
+                angle_of_attack_deg=None,
+                carry_yd=None,
+            )
+            for n, ball, vla, hla in (
+                (1, 100.0, 18.0, 1.0),
+                (2, 95.0, 14.0, -1.0),
+                (3, 90.0, 16.0, 0.5),
+            )
+        ]
+        pairing = rb.Pairing(
+            pairs=list(zip(shots, tms)), offset_s=0.0, unpaired_session=[], unpaired_trackman=[]
+        )
+        errors = tool.error_records(pairing)
+        assert [error.errors for error in errors] == [
+            {"vertical_launch_deg": 1.0},
+            {"horizontal_launch_deg": 3.0},
+        ]
+
+    def test_accuracy_fields_in_report(self, tool, tmp_path):
+        """VLA scores the two radar-sourced shots; HLA scores all three."""
+        session = session_log(tmp_path / "ss.jsonl", SIGN_STRAIGHT_SHOTS)
+        oracle = swingsync(tmp_path / "ss.csv", SIGN_STRAIGHT_ORACLE)
+        report = tool.build_report(session, oracle, match_window_s=3.0)
+        fields = {row["field"]: row for row in report["accuracy"]["fields"]}
+        assert fields["vertical_launch_deg"]["count"] == 2
+        assert fields["vertical_launch_deg"]["bias"] == pytest.approx(3.3)
+        assert fields["horizontal_launch_deg"]["count"] == 3
+        assert fields["horizontal_launch_deg"]["bias"] == pytest.approx(-2.5)
+        assert fields["horizontal_launch_deg"]["mae"] == pytest.approx((8.5 + 1.0) / 3)
+
+    def test_sign_and_straight_cohorts(self, tool, tmp_path):
+        """Oracle +4.5 vs displayed -4.0 misses the sign gate; +1.0 is the
+        straight cohort; -2.5 joins neither."""
+        session = session_log(tmp_path / "ss.jsonl", SIGN_STRAIGHT_SHOTS)
+        oracle = swingsync(tmp_path / "ss.csv", SIGN_STRAIGHT_ORACLE)
+        sign = tool.build_report(session, oracle, match_window_s=3.0)["accuracy"]["sign_straight"]
+        assert sign["sign_total"] == 1
+        assert sign["sign_correct"] == 0
+        assert sign["straight_count"] == 1
+        assert sign["straight_median_abs_deg"] == pytest.approx(1.0)
+        assert sign["straight_median_signed_deg"] == pytest.approx(1.0)
+
+    def test_format_report_includes_accuracy(self, tool, tmp_path):
+        text = tool.format_report(cohort(tool, tmp_path))
+        assert "radar-sourced angle error" in text
+        assert "vertical_launch_deg" in text
+        assert "sign correctness" in text
+        assert "straight shots" in text
 
 
 class TestMain:

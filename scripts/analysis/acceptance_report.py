@@ -5,9 +5,11 @@
         --trackman swingsync-2026-12-10.csv [--json OUT.json]
 
 Reports the §14.4 stage funnel (reference shots, OPS shots, triggers, matched
-captures, valid full dumps), the §5.3 end-to-end coverage per metric, and the
-estimator coverage over valid full dumps, with missing-oracle values accounted
-separately. Read-only: no radar, no UART, no dump files opened.
+captures, valid full dumps), the §5.3 end-to-end coverage per metric, the
+estimator coverage over valid full dumps, and the radar-sourced angle error
+statistics (bias, MAE, RMSE, P50/P90/P95, sign correctness, straight-shot
+bias), with missing-oracle values accounted separately. Read-only: no radar,
+no UART, no dump files opened.
 
 Coverage definitions (frozen with the reviewer):
 
@@ -26,8 +28,9 @@ estimator tooling's job, not this report's.
 
 OPS shots are the shots the kiosk processed (a ball speed present); the
 per-shot acceptance flags come from the logged block that reference_build
-derives once. Per-club breakdowns, error statistics, and bootstrap intervals
-are later §14.4 slices, not yet in this report.
+derives once. Angle errors score only shots whose displayed source is
+"radar", per metric. Per-club breakdowns and bootstrap intervals are later
+§14.4 slices, not yet in this report.
 """
 
 from __future__ import annotations
@@ -37,16 +40,27 @@ import json
 import sys
 from dataclasses import asdict
 from pathlib import Path
+from statistics import median
 
 from openflight.iwr6843 import reference_build as rb
+from openflight.iwr6843.datasets import (  # pylint: disable=redefined-builtin
+    FieldStats,
+    ReferenceError,
+    field_stats,
+    format_field_stats,
+)
 from openflight.iwr6843.session_facts import index_by_shot, load_entries, trigger_counts
 from openflight.iwr6843.shot_accounting import (
+    RADAR_SOURCE,
     OpsShot,
     ReferenceShot,
     build_funnel,
     end_to_end_coverage,
     valid_capture_coverage,
 )
+
+# §5.3 gates: sign correctness at |oracle HLA| >= 3 deg, straight bias at SHAPE_STRAIGHT_DEG.
+SIGN_THRESHOLD_DEG = 3.0
 
 
 def _record_from_session(
@@ -118,6 +132,65 @@ def ops_shot_records(
     return records
 
 
+def _radar_hla_delta(shot: rb.SessionShot, tm: rb.TrackmanShot) -> float | None:
+    """Displayed minus oracle HLA when the displayed source is radar and both
+    values exist; None otherwise."""
+    if shot.logged.get("displayed_hla_source") != RADAR_SOURCE:
+        return None
+    displayed = shot.logged.get("displayed_hla_deg")
+    oracle = tm.horizontal_launch_deg
+    if displayed is None or oracle is None:
+        return None
+    return displayed - oracle
+
+
+def error_records(pairing: rb.Pairing) -> list[ReferenceError]:
+    """Measured-minus-oracle angle errors for paired shots whose displayed
+    angle came from the radar — the end-to-end accuracy §5.3 gates."""
+    errors = []
+    for shot, tm in pairing.pairs:
+        delta: dict[str, float] = {}
+        if shot.logged.get("displayed_vla_source") == RADAR_SOURCE:
+            value = shot.logged.get("displayed_vla_deg")
+            if value is not None and tm.vertical_launch_deg is not None:
+                delta["vertical_launch_deg"] = value - tm.vertical_launch_deg
+        hla_delta = _radar_hla_delta(shot, tm)
+        if hla_delta is not None:
+            delta["horizontal_launch_deg"] = hla_delta
+        if delta:
+            errors.append(ReferenceError(delta))
+    return errors
+
+
+def sign_and_straight(pairing: rb.Pairing) -> dict:
+    """Left/right sign accuracy for |oracle HLA| >= 3 deg and the straight-shot
+    bias for |oracle HLA| <= 2 deg, over radar-sourced displayed HLA."""
+    sign_total = 0
+    sign_correct = 0
+    straight_abs: list[float] = []
+    straight_signed: list[float] = []
+    for shot, tm in pairing.pairs:
+        hla_delta = _radar_hla_delta(shot, tm)
+        if hla_delta is None:
+            continue
+        oracle = tm.horizontal_launch_deg
+        displayed = oracle + hla_delta
+        if abs(oracle) >= SIGN_THRESHOLD_DEG:
+            sign_total += 1
+            if (displayed >= 0) == (oracle >= 0):
+                sign_correct += 1
+        elif abs(oracle) <= rb.SHAPE_STRAIGHT_DEG:
+            straight_abs.append(abs(hla_delta))
+            straight_signed.append(hla_delta)
+    return {
+        "sign_total": sign_total,
+        "sign_correct": sign_correct,
+        "straight_count": len(straight_abs),
+        "straight_median_abs_deg": median(straight_abs) if straight_abs else None,
+        "straight_median_signed_deg": median(straight_signed) if straight_signed else None,
+    }
+
+
 def build_report(session_path: Path, oracle_path: Path, *, match_window_s: float) -> dict:
     """Pair the session with the oracle export and account every shot."""
     entries, malformed = load_entries(session_path)
@@ -143,6 +216,10 @@ def build_report(session_path: Path, oracle_path: Path, *, match_window_s: float
         ),
         "end_to_end": asdict(end_to_end_coverage(reference_shot_records(pairing))),
         "valid_capture": asdict(valid_capture_coverage(ops)),
+        "accuracy": {
+            "fields": [asdict(stats) for stats in field_stats(error_records(pairing))],
+            "sign_straight": sign_and_straight(pairing),
+        },
     }
 
 
@@ -190,6 +267,28 @@ def format_report(report: dict) -> str:
         lines.append(
             f"  {name:<12} {_fmt_ratio(cov['accepted'], cov['denominator'], cov['ratio'])}"
         )
+    accuracy = report["accuracy"]
+    stats = [FieldStats(**row) for row in accuracy["fields"]]
+    lines += [
+        "",
+        format_field_stats(
+            stats, title="radar-sourced angle error (displayed minus oracle), paired shots"
+        ),
+    ]
+    sign = accuracy["sign_straight"]
+    lines.append(
+        f"sign correctness (|oracle HLA| >= {SIGN_THRESHOLD_DEG:g} deg): "
+        f"{sign['sign_correct']}/{sign['sign_total']}"
+    )
+    if sign["straight_count"]:
+        lines.append(
+            f"straight shots (|oracle HLA| <= {rb.SHAPE_STRAIGHT_DEG:g} deg): "
+            f"median |error| {sign['straight_median_abs_deg']:.2f} deg "
+            f"(signed median {sign['straight_median_signed_deg']:+.2f}) "
+            f"over {sign['straight_count']}"
+        )
+    else:
+        lines.append("straight shots (|oracle HLA| <= 2 deg): none in cohort")
     if report["malformed_lines"]:
         lines.append(f"malformed lines skipped: {report['malformed_lines']}")
     return "\n".join(lines)
