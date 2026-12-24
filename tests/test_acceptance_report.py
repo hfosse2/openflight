@@ -771,6 +771,87 @@ class TestPairedComparison:
         assert "delta: onboard minus host" in text
 
 
+class TestBootstrapCis:
+    def test_cis_are_deterministic_and_bracket_the_point_estimates(self, tool, tmp_path):
+        """Fixed seed: the same session yields the same CIs (§14.4's
+        deterministic report), and each interval brackets the point
+        estimate it qualifies."""
+        session = session_log(tmp_path / "b.jsonl", SIGN_STRAIGHT_SHOTS)
+        oracle = swingsync(tmp_path / "b.csv", SIGN_STRAIGHT_ORACLE)
+        report = tool.build_report(session, oracle, match_window_s=3.0)
+        again = tool.build_report(session, oracle, match_window_s=3.0)
+        assert report["bootstrap"] == again["bootstrap"]
+        point = {row["field"]: row["bias"] for row in report["accuracy"]["fields"]}
+        for field in ("vertical_launch_deg", "horizontal_launch_deg"):
+            lo, hi = report["bootstrap"][field]["bias"]
+            assert lo <= point[field] <= hi
+        sign = report["bootstrap"]["sign_correct_rate"]["rate"]
+        assert 0.0 <= sign[0] <= sign[1] <= 1.0
+
+    def test_single_shot_cohort_collapses_to_a_point(self, tool):
+        """One error in the cohort: every resample is that error, so each
+        CI is the point statistic itself; empty cohorts stay None."""
+        shot = rb.SessionShot(
+            session_id="s",
+            number=1,
+            time_local=T0,
+            ball_speed_mph=100.0,
+            capture=None,
+            tee_bin=None,
+            logged={
+                "displayed_vla_deg": 19.0,
+                "displayed_hla_deg": None,
+                "displayed_vla_source": "radar",
+                "displayed_hla_source": None,
+            },
+        )
+        tm = rb.TrackmanShot(
+            number=1,
+            time_utc=T0,
+            club="7 Iron",
+            ball_speed_mph=100.0,
+            club_speed_mph=75.0,
+            vertical_launch_deg=18.0,
+            horizontal_launch_deg=None,
+            spin_rpm=None,
+            club_path_deg=None,
+            angle_of_attack_deg=None,
+            carry_yd=None,
+        )
+        pairing = rb.Pairing(
+            pairs=[(shot, tm)], offset_s=0.0, unpaired_session=[], unpaired_trackman=[]
+        )
+        section = tool.bootstrap_cis(pairing)
+        assert section["vertical_launch_deg"] == {
+            "bias": [1.0, 1.0],
+            "mae": [1.0, 1.0],
+            "rmse": [1.0, 1.0],
+            "p90_abs": [1.0, 1.0],
+        }
+        assert section["horizontal_launch_deg"] is None
+        assert section["delta_vertical_launch_deg"] is None
+        assert section["sign_correct_rate"] is None
+
+    def test_delta_cis_bracket_the_delta_bias(self, tool, tmp_path):
+        session = session_log(tmp_path / "b2.jsonl", PAIRED_COMPARISON_SHOTS)
+        oracle = swingsync(tmp_path / "b2.csv", PAIRED_COMPARISON_ORACLE)
+        report = tool.build_report(session, oracle, match_window_s=3.0)
+        delta_bias = next(
+            row["bias"]
+            for row in report["paired_comparison"]["vertical_launch_deg"]["delta"]
+            if row["field"] == "vertical_launch_deg"
+        )
+        lo, hi = report["bootstrap"]["delta_vertical_launch_deg"]["bias"]
+        assert lo <= delta_bias <= hi
+
+    def test_format_report_includes_bootstrap(self, tool, tmp_path):
+        session = session_log(tmp_path / "b.jsonl", SIGN_STRAIGHT_SHOTS)
+        oracle = swingsync(tmp_path / "b.csv", SIGN_STRAIGHT_ORACLE)
+        text = tool.format_report(tool.build_report(session, oracle, match_window_s=3.0))
+        assert "bootstrap 95% CIs" in text
+        assert "sign_correct_rate" in text
+
+
 class TestMain:
     def test_prints_report_and_writes_json(self, tool, tmp_path, capsys):
         session = session_log(tmp_path / "session_z.jsonl", SHOTS, triggers=5)

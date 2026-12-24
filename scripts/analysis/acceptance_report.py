@@ -8,9 +8,10 @@ Reports the §14.4 stage funnel (reference shots, OPS shots, triggers, matched
 captures, valid full dumps), the §5.3 end-to-end coverage per metric, the
 estimator coverage over valid full dumps, the radar-sourced angle error
 statistics (bias, MAE, RMSE, P50/P90/P95, sign correctness, straight-shot
-bias), the non-shot false-acceptance control, and the host-vs-onboard
-paired common-subset comparison, with missing-oracle values accounted
-separately. Read-only: no radar, no UART, no dump files opened.
+bias), the non-shot false-acceptance control, the host-vs-onboard
+paired common-subset comparison, and seeded bootstrap CIs of the gate
+statistics, with missing-oracle values accounted separately. Read-only:
+no radar, no UART, no dump files opened.
 
 Coverage definitions (frozen with the reviewer):
 
@@ -33,16 +34,21 @@ derives once. Angle errors score only shots whose displayed source is
 "radar", per metric, overall and per club group. The false-acceptance
 control counts published and estimator ghosts on practice swings. The
 host-vs-onboard comparison scores the shots both estimators accepted, so
-differing coverage cannot flatter either one. Bootstrap intervals are a
-later §14.4 slice.
+differing coverage cannot flatter either one. Bootstrap CIs resample the
+shots behind each gate statistic with a fixed seed, keeping the report
+deterministic (§14.4). Clustered-by-session resampling arrives with the
+multi-session input, which does not exist yet.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import math
+import random
 import sys
-from dataclasses import asdict
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from statistics import median
 
@@ -69,6 +75,40 @@ from openflight.iwr6843.shot_accounting import (
 
 # §5.3 gates: sign correctness at |oracle HLA| >= 3 deg, straight bias at SHAPE_STRAIGHT_DEG.
 SIGN_THRESHOLD_DEG = 3.0
+
+BOOTSTRAP_ITERATIONS = 1000
+BOOTSTRAP_SEED = 42  # the report is deterministic (§14.4): a fixed seed, reproducible CIs
+
+
+@dataclass(frozen=True)
+class _MetricSpec:
+    """One compared metric: the report field name — the TrackmanShot attribute
+    with the same name carries its oracle value — and the logged keys holding
+    each estimator's value and acceptance flag."""
+
+    field: str
+    onboard_key: str
+    host_key: str
+    onboard_ok: str
+    host_ok: str
+
+
+METRIC_SPECS = (
+    _MetricSpec(
+        "vertical_launch_deg",
+        "onboard_vla_metric",
+        "lcmf_vla_deg",
+        "onboard_vla_accepted",
+        "host_vla_accepted",
+    ),
+    _MetricSpec(
+        "horizontal_launch_deg",
+        "onboard_hla_metric",
+        "host_hla_deg",
+        "onboard_hla_accepted",
+        "host_hla_accepted",
+    ),
+)
 
 
 def _record_from_session(
@@ -213,16 +253,15 @@ def error_records_by_club(pairing: rb.Pairing) -> dict[str, list[ReferenceError]
     return ordered
 
 
-def sign_and_straight(pairing: rb.Pairing) -> dict:
-    """Left/right sign accuracy for |oracle HLA| >= 3 deg and the straight-shot
-    bias for |oracle HLA| <= 2 deg, over radar-sourced displayed HLA of
-    non-practice shots. A sign counts correct only when displayed and oracle
-    share a strictly nonzero sign: a zero displayed HLA has no direction and
-    cannot validate one."""
-    sign_total = 0
-    sign_correct = 0
-    straight_abs: list[float] = []
-    straight_signed: list[float] = []
+def _sign_and_straight_cohorts(pairing: rb.Pairing) -> tuple[list[bool], list[float]]:
+    """Per radar-sourced, non-practice paired shot: whether a sign-cohort
+    shot (|oracle HLA| >= SIGN_THRESHOLD_DEG) displays a sign that strictly
+    matches the oracle's — a zero displayed HLA has no direction and cannot
+    validate one — plus the HLA deltas of the straight-shot cohort
+    (|oracle HLA| <= rb.SHAPE_STRAIGHT_DEG). Shared by the report section
+    and the bootstrap CIs."""
+    sign_flags: list[bool] = []
+    straight_deltas: list[float] = []
     for shot, tm in pairing.pairs:
         if shot.logged.get("practice_swing"):
             continue
@@ -232,18 +271,61 @@ def sign_and_straight(pairing: rb.Pairing) -> dict:
         oracle = tm.horizontal_launch_deg
         displayed = oracle + hla_delta
         if abs(oracle) >= SIGN_THRESHOLD_DEG:
-            sign_total += 1
-            if displayed * oracle > 0:
-                sign_correct += 1
+            sign_flags.append(displayed * oracle > 0)
         elif abs(oracle) <= rb.SHAPE_STRAIGHT_DEG:
-            straight_abs.append(abs(hla_delta))
-            straight_signed.append(hla_delta)
+            straight_deltas.append(hla_delta)
+    return sign_flags, straight_deltas
+
+
+def sign_and_straight(pairing: rb.Pairing) -> dict:
+    """Left/right sign accuracy for |oracle HLA| >= 3 deg and the straight-shot
+    bias for |oracle HLA| <= 2 deg, over radar-sourced displayed HLA of
+    non-practice shots."""
+    sign_flags, straight_deltas = _sign_and_straight_cohorts(pairing)
     return {
-        "sign_total": sign_total,
-        "sign_correct": sign_correct,
-        "straight_count": len(straight_abs),
-        "straight_median_abs_deg": median(straight_abs) if straight_abs else None,
-        "straight_median_signed_deg": median(straight_signed) if straight_signed else None,
+        "sign_total": len(sign_flags),
+        "sign_correct": sum(sign_flags),
+        "straight_count": len(straight_deltas),
+        "straight_median_abs_deg": median([abs(d) for d in straight_deltas])
+        if straight_deltas
+        else None,
+        "straight_median_signed_deg": median(straight_deltas) if straight_deltas else None,
+    }
+
+
+def _common_subset(pairing: rb.Pairing, spec: _MetricSpec) -> dict:
+    """The paired non-practice shots both estimators accepted for one metric,
+    with each estimator's error against the oracle where it has a value and
+    the per-shot onboard-minus-host delta (which needs no oracle). Shared by
+    the comparison section and the bootstrap CIs so the two agree by
+    construction."""
+    common = 0
+    missing_oracle = 0
+    onboard: list[ReferenceError] = []
+    host: list[ReferenceError] = []
+    delta: list[ReferenceError] = []
+    for shot, tm in pairing.pairs:
+        logged = shot.logged
+        if logged.get("practice_swing"):
+            continue
+        if not (logged.get(spec.onboard_ok) and logged.get(spec.host_ok)):
+            continue
+        common += 1
+        onboard_value = (logged.get(spec.onboard_key) or {}).get("value")
+        host_value = logged.get(spec.host_key)
+        delta.append(ReferenceError({spec.field: onboard_value - host_value}))
+        truth = getattr(tm, spec.field)
+        if truth is None:
+            missing_oracle += 1
+            continue
+        onboard.append(ReferenceError({spec.field: onboard_value - truth}))
+        host.append(ReferenceError({spec.field: host_value - truth}))
+    return {
+        "common": common,
+        "missing_oracle": missing_oracle,
+        "onboard": onboard,
+        "host": host,
+        "delta": delta,
     }
 
 
@@ -253,54 +335,85 @@ def paired_comparison(pairing: rb.Pairing) -> dict:
     artificially improve either estimator's error. Per-estimator errors need
     an oracle value and are counted against it; the onboard-minus-host delta
     needs none. Practice swings are excluded, as in every other accuracy
-    cohort. Each block's rows use the metric's own field name; the delta is
-    the per-shot onboard value minus the host value."""
-    real = [(shot, tm) for shot, tm in pairing.pairs if not shot.logged.get("practice_swing")]
+    cohort. Each block's rows use the metric's own field name."""
     result: dict = {}
-    for field, metric_key, host_key, onboard_ok, host_ok, oracle_deg in (
-        (
-            "vertical_launch_deg",
-            "onboard_vla_metric",
-            "lcmf_vla_deg",
-            "onboard_vla_accepted",
-            "host_vla_accepted",
-            lambda tm: tm.vertical_launch_deg,
-        ),
-        (
-            "horizontal_launch_deg",
-            "onboard_hla_metric",
-            "host_hla_deg",
-            "onboard_hla_accepted",
-            "host_hla_accepted",
-            lambda tm: tm.horizontal_launch_deg,
-        ),
-    ):
-        common = 0
-        missing_oracle = 0
-        errors: dict[str, list[ReferenceError]] = {"onboard": [], "host": [], "delta": []}
-        for shot, tm in real:
-            logged = shot.logged
-            if not (logged.get(onboard_ok) and logged.get(host_ok)):
-                continue
-            common += 1
-            onboard_value = (logged.get(metric_key) or {}).get("value")
-            host_value = logged.get(host_key)
-            errors["delta"].append(ReferenceError({field: onboard_value - host_value}))
-            truth = oracle_deg(tm)
-            if truth is None:
-                missing_oracle += 1
-                continue
-            errors["onboard"].append(ReferenceError({field: onboard_value - truth}))
-            errors["host"].append(ReferenceError({field: host_value - truth}))
-        result[field] = {
-            "common": common,
-            "scored": common - missing_oracle,
-            "missing_oracle": missing_oracle,
-            "onboard": [asdict(stats) for stats in field_stats(errors["onboard"])],
-            "host": [asdict(stats) for stats in field_stats(errors["host"])],
-            "delta": [asdict(stats) for stats in field_stats(errors["delta"])],
+    for spec in METRIC_SPECS:
+        subset = _common_subset(pairing, spec)
+        result[spec.field] = {
+            "common": subset["common"],
+            "scored": subset["common"] - subset["missing_oracle"],
+            "missing_oracle": subset["missing_oracle"],
+            "onboard": [asdict(stats) for stats in field_stats(subset["onboard"])],
+            "host": [asdict(stats) for stats in field_stats(subset["host"])],
+            "delta": [asdict(stats) for stats in field_stats(subset["delta"])],
         }
     return result
+
+
+def _percentile_ci(values: Sequence[float]) -> tuple[float, float]:
+    """Nearest-rank 2.5%/97.5% interval of one statistic's resample
+    distribution, the percentile convention datasets uses."""
+    ordered = sorted(values)
+    n = len(ordered)
+    return (
+        ordered[max(0, math.ceil(0.025 * n) - 1)],
+        ordered[min(n - 1, math.ceil(0.975 * n) - 1)],
+    )
+
+
+def _stat_cis(field: str, errors: Sequence[ReferenceError]) -> dict | None:
+    """Percentile CIs of bias, MAE, RMSE and P90 absolute error for one
+    metric's error list, resampling the shots behind it. Each resample runs
+    field_stats, so every CI uses the same stat definitions as the point
+    estimates. None when the cohort is empty."""
+    values = [error.errors[field] for error in errors if field in error.errors]
+    if not values:
+        return None
+    rng = random.Random(BOOTSTRAP_SEED)
+    n = len(values)
+    draws: dict[str, list[float]] = {"bias": [], "mae": [], "rmse": [], "p90_abs": []}
+    for _ in range(BOOTSTRAP_ITERATIONS):
+        sample = [values[rng.randrange(n)] for _ in range(n)]
+        stats = next(
+            stats
+            for stats in field_stats([ReferenceError({field: v}) for v in sample])
+            if stats.field == field
+        )
+        draws["bias"].append(stats.bias)
+        draws["mae"].append(stats.mae)
+        draws["rmse"].append(stats.rmse)
+        draws["p90_abs"].append(stats.p90_abs)
+    return {key: list(_percentile_ci(draws[key])) for key in draws}
+
+
+def _rate_cis(flags: Sequence[bool]) -> list[float] | None:
+    """Percentile CI of a 0/1 rate over resampled shots; None when the
+    cohort is empty."""
+    if not flags:
+        return None
+    rng = random.Random(BOOTSTRAP_SEED)
+    n = len(flags)
+    rates = [
+        sum(flags[rng.randrange(n)] for _ in range(n)) / n for _ in range(BOOTSTRAP_ITERATIONS)
+    ]
+    return list(_percentile_ci(rates))
+
+
+def bootstrap_cis(pairing: rb.Pairing) -> dict:
+    """§5.3 gate-statistic CIs: per-metric bias/MAE/RMSE/P90 on the
+    radar-sourced errors, the sign-correct rate, and the onboard-minus-host
+    delta per metric. Deterministic: a fixed seed, because the report must
+    be reproducible (§14.4). None marks an empty cohort."""
+    errors = error_records(pairing)
+    sign_flags, _ = _sign_and_straight_cohorts(pairing)
+    section: dict = {}
+    for spec in METRIC_SPECS:
+        section[spec.field] = _stat_cis(spec.field, errors)
+        delta = _common_subset(pairing, spec)["delta"]
+        section[f"delta_{spec.field}"] = _stat_cis(spec.field, delta)
+    rate = _rate_cis(sign_flags)
+    section["sign_correct_rate"] = {"rate": rate} if rate is not None else None
+    return section
 
 
 def build_report(session_path: Path, oracle_path: Path, *, match_window_s: float) -> dict:
@@ -338,6 +451,7 @@ def build_report(session_path: Path, oracle_path: Path, *, match_window_s: float
         },
         "false_acceptance": asdict(false_acceptance(shot_flag_records(session_shots))),
         "paired_comparison": paired_comparison(pairing),
+        "bootstrap": bootstrap_cis(pairing),
     }
 
 
@@ -442,6 +556,16 @@ def format_report(report: dict) -> str:
                         title=f"  {field} {title}",
                     )
                 )
+    lines += [
+        "",
+        f"bootstrap 95% CIs ({BOOTSTRAP_ITERATIONS} resamples, seed {BOOTSTRAP_SEED}):",
+    ]
+    for name, cis in report["bootstrap"].items():
+        if cis is None:
+            lines.append(f"  {name}: no cohort")
+            continue
+        for stat, (lo, hi) in cis.items():
+            lines.append(f"  {name} {stat}: [{lo:+.2f}, {hi:+.2f}]")
     if report["malformed_lines"]:
         lines.append(f"malformed lines skipped: {report['malformed_lines']}")
     return "\n".join(lines)
