@@ -18,6 +18,11 @@ Definitions frozen with the reviewer (plan §5.3 gate table and §14.4):
 - Valid-capture coverage is reported separately from end-to-end: it asks what
   fraction of *valid full dumps* an estimator accepted, with the valid dump as
   the denominator rather than the reference shot.
+- Non-shot false acceptance (§5.3): practice swings are counted, and the
+  ghosts published or estimated on them, so a high coverage number is never
+  taken as acceptance while ghosts exist. The practice flag is the only
+  non-shot classification session logs carry; waggles and walking that
+  never became OPS shots appear only as triggers.
 """
 
 from __future__ import annotations
@@ -53,6 +58,22 @@ class OpsShot:
 
     capture_present: bool
     capture_valid: bool
+    onboard_vla_accepted: bool = False
+    onboard_hla_accepted: bool = False
+    host_vla_accepted: bool = False
+    host_hla_accepted: bool = False
+
+
+@dataclass(frozen=True)
+class ShotFlags:
+    """One session shot's flags for the false-acceptance control: the
+    practice flag, the per-angle displayed sources, and the per-angle
+    estimator acceptance flags. The orchestration derives them from the
+    logged block; this module only counts them."""
+
+    practice_swing: bool
+    displayed_vla_source: str | None = None
+    displayed_hla_source: str | None = None
     onboard_vla_accepted: bool = False
     onboard_hla_accepted: bool = False
     host_vla_accepted: bool = False
@@ -111,6 +132,22 @@ class ValidCaptureCoverage:
     onboard_hla: EstimatorCoverage
     host_vla: EstimatorCoverage
     host_hla: EstimatorCoverage
+
+
+@dataclass(frozen=True)
+class FalseAcceptance:
+    """Non-shot false acceptance (§5.3), counted over practice swings.
+    ``*_published`` are radar-sourced displayed angles — ghosts the kiosk
+    published; ``onboard_*``/``host_*`` are estimates the estimators accepted
+    on them, whether or not the kiosk displayed them."""
+
+    practice_total: int
+    vla_published: int
+    hla_published: int
+    onboard_vla_accepted: int
+    onboard_hla_accepted: int
+    host_vla_accepted: int
+    host_hla_accepted: int
 
 
 def build_funnel(
@@ -182,16 +219,35 @@ def valid_capture_coverage(shots: Sequence[OpsShot]) -> ValidCaptureCoverage:
     )
 
 
+def false_acceptance(shots: Sequence[ShotFlags]) -> FalseAcceptance:
+    """Count the ghosts on practice swings. The displayed-source counts use
+    the same source-based criterion as the frozen coverage numerator, so a
+    radar claim is a ghost even without a displayed value."""
+    practice = [shot for shot in shots if shot.practice_swing]
+    return FalseAcceptance(
+        practice_total=len(practice),
+        vla_published=sum(1 for s in practice if s.displayed_vla_source == RADAR_SOURCE),
+        hla_published=sum(1 for s in practice if s.displayed_hla_source == RADAR_SOURCE),
+        onboard_vla_accepted=sum(1 for s in practice if s.onboard_vla_accepted),
+        onboard_hla_accepted=sum(1 for s in practice if s.onboard_hla_accepted),
+        host_vla_accepted=sum(1 for s in practice if s.host_vla_accepted),
+        host_hla_accepted=sum(1 for s in practice if s.host_hla_accepted),
+    )
+
+
 __all__ = [
     "RADAR_SOURCE",
     "EndToEndCoverage",
     "EstimatorCoverage",
+    "FalseAcceptance",
     "MetricCoverage",
     "OpsShot",
     "ReferenceShot",
+    "ShotFlags",
     "ShotFunnel",
     "ValidCaptureCoverage",
     "build_funnel",
     "end_to_end_coverage",
+    "false_acceptance",
     "valid_capture_coverage",
 ]

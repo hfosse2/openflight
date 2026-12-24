@@ -6,10 +6,13 @@ import pytest
 
 from openflight.iwr6843.session_facts import TriggerCounts
 from openflight.iwr6843.shot_accounting import (
+    FalseAcceptance,
     OpsShot,
     ReferenceShot,
+    ShotFlags,
     build_funnel,
     end_to_end_coverage,
+    false_acceptance,
     valid_capture_coverage,
 )
 
@@ -45,6 +48,27 @@ def ops(
     return OpsShot(
         capture_present=capture_present,
         capture_valid=capture_valid,
+        onboard_vla_accepted=onboard_vla,
+        onboard_hla_accepted=onboard_hla,
+        host_vla_accepted=host_vla,
+        host_hla_accepted=host_hla,
+    )
+
+
+def flags(
+    *,
+    practice=False,
+    vla_source=None,
+    hla_source=None,
+    onboard_vla=False,
+    onboard_hla=False,
+    host_vla=False,
+    host_hla=False,
+) -> ShotFlags:
+    return ShotFlags(
+        practice_swing=practice,
+        displayed_vla_source=vla_source,
+        displayed_hla_source=hla_source,
         onboard_vla_accepted=onboard_vla,
         onboard_hla_accepted=onboard_hla,
         host_vla_accepted=host_vla,
@@ -178,6 +202,51 @@ class TestValidCaptureCoverage:
         assert cov.onboard_vla.accepted == 0
         assert cov.onboard_vla.ratio is None
         assert cov.host_hla.ratio is None
+
+
+class TestFalseAcceptance:
+    def test_counts_published_and_estimator_ghosts_on_practice_swings(self):
+        result = false_acceptance(
+            [
+                flags(
+                    practice=True,
+                    vla_source="radar",
+                    hla_source="radar",
+                    onboard_vla=True,
+                    onboard_hla=True,
+                    host_vla=True,
+                    host_hla=True,
+                ),
+                flags(practice=True, vla_source="estimated", hla_source="camera"),
+                flags(
+                    vla_source="radar",
+                    hla_source="radar",
+                    onboard_vla=True,
+                    onboard_hla=True,
+                    host_vla=True,
+                    host_hla=True,
+                ),
+            ]
+        )
+        assert result == FalseAcceptance(
+            practice_total=2,
+            vla_published=1,
+            hla_published=1,
+            onboard_vla_accepted=1,
+            onboard_hla_accepted=1,
+            host_vla_accepted=1,
+            host_hla_accepted=1,
+        )
+
+    def test_radar_source_counts_without_a_displayed_value(self):
+        """Source-based, matching the frozen coverage numerator: a radar
+        claim on a non-shot is a ghost even if no value was displayed."""
+        result = false_acceptance([flags(practice=True, vla_source="radar")])
+        assert result.vla_published == 1
+        assert result.hla_published == 0
+
+    def test_empty_session_is_zeros(self):
+        assert false_acceptance([]) == FalseAcceptance(0, 0, 0, 0, 0, 0, 0)
 
     def test_per_metric_independence(self):
         cov = valid_capture_coverage([ops(capture_valid=True, onboard_hla=True, host_vla=False)])

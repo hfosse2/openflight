@@ -6,10 +6,10 @@
 
 Reports the §14.4 stage funnel (reference shots, OPS shots, triggers, matched
 captures, valid full dumps), the §5.3 end-to-end coverage per metric, the
-estimator coverage over valid full dumps, and the radar-sourced angle error
+estimator coverage over valid full dumps, the radar-sourced angle error
 statistics (bias, MAE, RMSE, P50/P90/P95, sign correctness, straight-shot
-bias), with missing-oracle values accounted separately. Read-only: no radar,
-no UART, no dump files opened.
+bias), and the non-shot false-acceptance control, with missing-oracle values
+accounted separately. Read-only: no radar, no UART, no dump files opened.
 
 Coverage definitions (frozen with the reviewer):
 
@@ -29,8 +29,10 @@ estimator tooling's job, not this report's.
 OPS shots are the shots the kiosk processed (a ball speed present); the
 per-shot acceptance flags come from the logged block that reference_build
 derives once. Angle errors score only shots whose displayed source is
-"radar", per metric. Per-club breakdowns and bootstrap intervals are later
-§14.4 slices, not yet in this report.
+"radar", per metric, overall and per club group. The false-acceptance
+control counts published and estimator ghosts on practice swings. The
+paired common-subset comparison and bootstrap intervals are later §14.4
+slices.
 """
 
 from __future__ import annotations
@@ -56,8 +58,10 @@ from openflight.iwr6843.shot_accounting import (
     RADAR_SOURCE,
     OpsShot,
     ReferenceShot,
+    ShotFlags,
     build_funnel,
     end_to_end_coverage,
+    false_acceptance,
     valid_capture_coverage,
 )
 
@@ -132,6 +136,24 @@ def ops_shot_records(
             )
         )
     return records
+
+
+def shot_flag_records(session_shots: list[rb.SessionShot]) -> list[ShotFlags]:
+    """One record per session shot for the false-acceptance control: the
+    practice flag, the displayed sources, and the estimator acceptance flags,
+    all from the logged block reference_build derived."""
+    return [
+        ShotFlags(
+            practice_swing=bool(shot.logged.get("practice_swing")),
+            displayed_vla_source=shot.logged.get("displayed_vla_source"),
+            displayed_hla_source=shot.logged.get("displayed_hla_source"),
+            onboard_vla_accepted=bool(shot.logged.get("onboard_vla_accepted")),
+            onboard_hla_accepted=bool(shot.logged.get("onboard_hla_accepted")),
+            host_vla_accepted=bool(shot.logged.get("host_vla_accepted")),
+            host_hla_accepted=bool(shot.logged.get("host_hla_accepted")),
+        )
+        for shot in session_shots
+    ]
 
 
 def _radar_hla_delta(shot: rb.SessionShot, tm: rb.TrackmanShot) -> float | None:
@@ -256,6 +278,7 @@ def build_report(session_path: Path, oracle_path: Path, *, match_window_s: float
             },
             "sign_straight": sign_and_straight(pairing),
         },
+        "false_acceptance": asdict(false_acceptance(shot_flag_records(session_shots))),
     }
 
 
@@ -330,6 +353,18 @@ def format_report(report: dict) -> str:
         )
     else:
         lines.append("straight shots (|oracle HLA| <= 2 deg): none in cohort")
+    ghosts = report["false_acceptance"]
+    lines += [
+        "",
+        "non-shot false acceptance (practice swings — the only non-shot class",
+        "session logs carry; waggles and walking that never became OPS shots",
+        "appear only as triggers):",
+        f"  practice swings    {ghosts['practice_total']}",
+        f"  published ghosts   VLA {ghosts['vla_published']}, HLA {ghosts['hla_published']}",
+        f"  estimator ghosts   onboard VLA {ghosts['onboard_vla_accepted']},"
+        f" HLA {ghosts['onboard_hla_accepted']};"
+        f" host VLA {ghosts['host_vla_accepted']}, HLA {ghosts['host_hla_accepted']}",
+    ]
     if report["malformed_lines"]:
         lines.append(f"malformed lines skipped: {report['malformed_lines']}")
     return "\n".join(lines)

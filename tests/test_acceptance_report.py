@@ -73,6 +73,7 @@ def session_log(path: Path, shots: list[dict], *, triggers: int = 0) -> Path:
                     "capture_path": shot.get("capture_path", f"/l3dumps/{shot['capture']}"),
                     "capture_bytes": shot.get("capture_bytes", 1000),
                     "capture_error": shot.get("capture_error"),
+                    "no_ball": shot.get("no_ball"),
                     "fire_record": {"source": "range", "cause": "none", "tee_bin": 36},
                     "measurement": {
                         "status": shot.get("lcmf_status"),
@@ -225,6 +226,62 @@ ZERO_SIGN_ORACLE = [
     (1, "2026-12-10T19:00:00.000Z", "7 Iron", 100.0, 75.0, "4.5 R", "18.0"),
     (2, "2026-12-10T19:00:20.000Z", "7 Iron", 95.0, 70.0, "4.5 L", "14.0"),
     (3, "2026-12-10T19:00:40.000Z", "7 Iron", 102.0, 76.0, "4.5 L", "16.0"),
+]
+
+FALSE_ACCEPTANCE_SHOTS = [
+    {
+        "number": 1,
+        "seconds": 0,
+        "ball": 100.0,
+        "practice": True,
+        "capture": "fa_001.l3dump",
+        "vla_source": "radar",
+        "hla_source": "radar",
+        "onboard": {
+            "verdict": "valid",
+            "metrics": {
+                "vertical_launch": {"value": 15.0, "implausible": False, "fallback": False},
+                "horizontal_launch": {"value": -1.0, "implausible": False, "fallback": False},
+            },
+        },
+        "lcmf_status": "accepted",
+        "lcmf": 17.0,
+        "host_hla": -0.5,
+        "host_hla_status": "hlcmf_v1_accepted",
+    },
+    {
+        "number": 2,
+        "seconds": 20,
+        "ball": 95.0,
+        "capture": "fa_002.l3dump",
+        "vla_source": "estimated",
+        "hla_source": "estimated",
+        "no_ball": {"ops_ball_fits": False, "practice_swing": True},
+    },
+    {
+        "number": 3,
+        "seconds": 40,
+        "ball": 102.0,
+        "capture": "fa_003.l3dump",
+        "vla_source": "radar",
+        "hla_source": "radar",
+        "onboard": {
+            "verdict": "valid",
+            "metrics": {
+                "vertical_launch": {"value": 16.0, "implausible": False, "fallback": False},
+                "horizontal_launch": {"value": -2.0, "implausible": False, "fallback": False},
+            },
+        },
+        "lcmf_status": "accepted",
+        "lcmf": 16.0,
+        "host_hla": -0.5,
+        "host_hla_status": "hlcmf_v1_accepted",
+    },
+]
+
+FALSE_ACCEPTANCE_ORACLE = [
+    (1, "2026-12-10T19:00:00.000Z", "7 Iron", 100.0, 75.0, "1.0 R", "18.0"),
+    (3, "2026-12-10T19:00:40.000Z", "7 Iron", 102.0, 76.0, "1.0 R", "16.0"),
 ]
 
 
@@ -539,6 +596,34 @@ class TestErrorStatistics:
         assert "club group: mid iron" in text
         assert "sign correctness" in text
         assert "straight shots" in text
+
+
+class TestFalseAcceptanceControl:
+    def test_published_and_estimator_ghosts_on_practice_swings(self, tool, tmp_path):
+        """Shot 1 is a shot-level practice swing published as radar-sourced
+        with both estimators accepting; shot 2 is a capture-only practice
+        swing that never pairs; shot 3 is a real shot the control excludes."""
+        session = session_log(tmp_path / "fa.jsonl", FALSE_ACCEPTANCE_SHOTS)
+        oracle = swingsync(tmp_path / "fa.csv", FALSE_ACCEPTANCE_ORACLE)
+        report = tool.build_report(session, oracle, match_window_s=3.0)
+        assert report["pairing"]["paired"] == 2
+        assert report["pairing"]["unpaired_session"] == 1
+        assert report["false_acceptance"] == {
+            "practice_total": 2,
+            "vla_published": 1,
+            "hla_published": 1,
+            "onboard_vla_accepted": 1,
+            "onboard_hla_accepted": 1,
+            "host_vla_accepted": 1,
+            "host_hla_accepted": 1,
+        }
+
+    def test_format_report_includes_false_acceptance(self, tool, tmp_path):
+        session = session_log(tmp_path / "fa.jsonl", FALSE_ACCEPTANCE_SHOTS)
+        oracle = swingsync(tmp_path / "fa.csv", FALSE_ACCEPTANCE_ORACLE)
+        text = tool.format_report(tool.build_report(session, oracle, match_window_s=3.0))
+        assert "non-shot false acceptance" in text
+        assert "practice swings" in text
 
 
 class TestMain:
