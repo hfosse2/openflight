@@ -44,8 +44,10 @@ from statistics import median
 
 from openflight.iwr6843 import reference_build as rb
 from openflight.iwr6843.datasets import (  # pylint: disable=redefined-builtin
+    CLUB_GROUPS,
     FieldStats,
     ReferenceError,
+    club_group,
     field_stats,
     format_field_stats,
 )
@@ -144,10 +146,12 @@ def _radar_hla_delta(shot: rb.SessionShot, tm: rb.TrackmanShot) -> float | None:
     return displayed - oracle
 
 
-def error_records(pairing: rb.Pairing) -> list[ReferenceError]:
-    """Measured-minus-oracle angle errors for paired shots whose displayed
-    angle came from the radar — the end-to-end accuracy §5.3 gates."""
-    errors = []
+def _paired_deltas(
+    pairing: rb.Pairing,
+) -> list[tuple[rb.TrackmanShot, dict[str, float]]]:
+    """Per paired shot, the radar-sourced displayed-minus-oracle angle
+    deltas, with the oracle shot for its club."""
+    out = []
     for shot, tm in pairing.pairs:
         delta: dict[str, float] = {}
         if shot.logged.get("displayed_vla_source") == RADAR_SOURCE:
@@ -158,8 +162,28 @@ def error_records(pairing: rb.Pairing) -> list[ReferenceError]:
         if hla_delta is not None:
             delta["horizontal_launch_deg"] = hla_delta
         if delta:
-            errors.append(ReferenceError(delta))
-    return errors
+            out.append((tm, delta))
+    return out
+
+
+def error_records(pairing: rb.Pairing) -> list[ReferenceError]:
+    """Measured-minus-oracle angle errors for paired shots whose displayed
+    angle came from the radar — the end-to-end accuracy §5.3 gates."""
+    return [ReferenceError(delta) for _tm, delta in _paired_deltas(pairing)]
+
+
+def error_records_by_club(pairing: rb.Pairing) -> dict[str, list[ReferenceError]]:
+    """The same errors grouped by the oracle shot's club group, in
+    CLUB_GROUPS order; anything unclassifiable stays under "unclassified" so
+    no shot disappears from the accounting."""
+    groups: dict[str, list[ReferenceError]] = {}
+    for tm, delta in _paired_deltas(pairing):
+        group = club_group(rb.club_name(tm.club)) or "unclassified"
+        groups.setdefault(group, []).append(ReferenceError(delta))
+    ordered = {g: groups[g] for g in CLUB_GROUPS if g in groups}
+    if "unclassified" in groups:
+        ordered["unclassified"] = groups["unclassified"]
+    return ordered
 
 
 def sign_and_straight(pairing: rb.Pairing) -> dict:
@@ -218,6 +242,10 @@ def build_report(session_path: Path, oracle_path: Path, *, match_window_s: float
         "valid_capture": asdict(valid_capture_coverage(ops)),
         "accuracy": {
             "fields": [asdict(stats) for stats in field_stats(error_records(pairing))],
+            "by_club": {
+                group: [asdict(stats) for stats in field_stats(errors)]
+                for group, errors in error_records_by_club(pairing).items()
+            },
             "sign_straight": sign_and_straight(pairing),
         },
     }
@@ -275,6 +303,11 @@ def format_report(report: dict) -> str:
             stats, title="radar-sourced angle error (displayed minus oracle), paired shots"
         ),
     ]
+    for group, rows in accuracy["by_club"].items():
+        lines += [
+            "",
+            format_field_stats([FieldStats(**row) for row in rows], title=f"club group: {group}"),
+        ]
     sign = accuracy["sign_straight"]
     lines.append(
         f"sign correctness (|oracle HLA| >= {SIGN_THRESHOLD_DEG:g} deg): "

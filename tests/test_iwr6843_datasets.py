@@ -197,6 +197,17 @@ def test_coverage_counts_the_validation_matrix_and_names_thin_cells(tmp_path):
     assert "club: mid iron (2)" not in thin
 
 
+def test_club_group_maps_dataset_names_to_matrix_groups():
+    from openflight.iwr6843.datasets import club_group
+
+    assert club_group("7_iron") == "mid iron"
+    assert club_group("4_iron") == "long iron"
+    assert club_group("driver") == "driver"
+    assert club_group("5_wood") == "driver"
+    assert club_group("pitching_wedge") == "wedge"
+    assert club_group("putter") is None
+
+
 def test_validate_dataset_reports_per_field_and_per_label_statistics(tmp_path):
     from openflight.iwr6843.datasets import (
         DatasetShot,

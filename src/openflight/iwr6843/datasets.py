@@ -192,6 +192,12 @@ SPEED_LABELS = ("slow", "medium", "fast")
 SHAPE_LABELS = ("straight", "left", "right")
 
 
+def club_group(club: str) -> str | None:
+    """The validation-matrix club group for a dataset club name, or None."""
+    normalized = club.lower().replace(" ", "_")
+    return next((g for g, names in CLUB_GROUPS.items() if normalized in names), None)
+
+
 @dataclass(frozen=True)
 class Coverage:
     """How many shots each cell of the validation matrix holds."""
@@ -223,7 +229,7 @@ def coverage(shots: Iterable[DatasetShot]) -> Coverage:
     unclassified: dict[str, int] = {}
     for shot in shots:
         club = shot.record.club.lower().replace(" ", "_")
-        group = next((g for g, names in CLUB_GROUPS.items() if club in names), None)
+        group = club_group(club)
         if group is None:
             unclassified[club] = unclassified.get(club, 0) + 1
         else:
@@ -435,6 +441,7 @@ __all__ = [
     "format_field_stats",
     "LOGGED_FIELDS",
     "VLA_SOURCES",
+    "club_group",
     "measure_logged",
     "measure_with_firmware",
     "validate_dataset",

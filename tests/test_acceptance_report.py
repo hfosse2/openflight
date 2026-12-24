@@ -387,6 +387,52 @@ class TestErrorStatistics:
             {"horizontal_launch_deg": 3.0},
         ]
 
+    def test_error_records_by_club_groups(self, tool):
+        """Groups follow CLUB_GROUPS order; unclassifiable clubs stay under
+        "unclassified" so no shot disappears."""
+
+        def shot(number: int) -> rb.SessionShot:
+            return rb.SessionShot(
+                session_id="s",
+                number=number,
+                time_local=T0,
+                ball_speed_mph=100.0,
+                capture=None,
+                tee_bin=None,
+                logged={
+                    "displayed_vla_deg": 19.0,
+                    "displayed_hla_deg": None,
+                    "displayed_vla_source": "radar",
+                    "displayed_hla_source": None,
+                },
+            )
+
+        clubs = {1: "driver", 2: "7 Iron", 3: "Pitching Wedge", 4: "Putter"}
+        shots = [shot(n) for n in clubs]
+        tms = [
+            rb.TrackmanShot(
+                number=n,
+                time_utc=T0,
+                club=club,
+                ball_speed_mph=100.0,
+                club_speed_mph=75.0,
+                vertical_launch_deg=18.0,
+                horizontal_launch_deg=None,
+                spin_rpm=None,
+                club_path_deg=None,
+                angle_of_attack_deg=None,
+                carry_yd=None,
+            )
+            for n, club in clubs.items()
+        ]
+        pairing = rb.Pairing(
+            pairs=list(zip(shots, tms)), offset_s=0.0, unpaired_session=[], unpaired_trackman=[]
+        )
+        groups = tool.error_records_by_club(pairing)
+        assert list(groups) == ["wedge", "mid iron", "driver", "unclassified"]
+        assert all(len(errors) == 1 for errors in groups.values())
+        assert groups["driver"][0].errors == {"vertical_launch_deg": 1.0}
+
     def test_accuracy_fields_in_report(self, tool, tmp_path):
         """VLA scores the two radar-sourced shots; HLA scores all three."""
         session = session_log(tmp_path / "ss.jsonl", SIGN_STRAIGHT_SHOTS)
@@ -398,6 +444,12 @@ class TestErrorStatistics:
         assert fields["horizontal_launch_deg"]["count"] == 3
         assert fields["horizontal_launch_deg"]["bias"] == pytest.approx(-2.5)
         assert fields["horizontal_launch_deg"]["mae"] == pytest.approx((8.5 + 1.0) / 3)
+        # The whole fixture is 7 Irons: one mid-iron group, same numbers.
+        by_club = report["accuracy"]["by_club"]
+        assert list(by_club) == ["mid iron"]
+        club_fields = {row["field"]: row for row in by_club["mid iron"]}
+        assert club_fields["vertical_launch_deg"]["count"] == 2
+        assert club_fields["horizontal_launch_deg"]["count"] == 3
 
     def test_sign_and_straight_cohorts(self, tool, tmp_path):
         """Oracle +4.5 vs displayed -4.0 misses the sign gate; +1.0 is the
@@ -415,6 +467,7 @@ class TestErrorStatistics:
         text = tool.format_report(cohort(tool, tmp_path))
         assert "radar-sourced angle error" in text
         assert "vertical_launch_deg" in text
+        assert "club group: mid iron" in text
         assert "sign correctness" in text
         assert "straight shots" in text
 
