@@ -25,6 +25,7 @@ from pathlib import Path
 from openflight.iwr6843.session_facts import (
     TriggerCounts,
     index_by_shot,
+    is_practice_swing,
     load_entries,
     trigger_counts,
 )
@@ -128,13 +129,11 @@ def _trigger_aim_view(aim: dict | None) -> dict | None:
 
 def _kiosk_shot_row(shot: dict, capture: dict | None, ops_check: dict | None) -> dict:
     capture = capture or {}
-    no_ball = capture.get("no_ball")
     return {
         "shot_number": shot.get("shot_number"),
         "club": shot.get("club"),
         "mode": shot.get("mode"),
-        "practice_swing": bool(shot.get("practice_swing"))
-        or bool(isinstance(no_ball, dict) and no_ball.get("practice_swing")),
+        "practice_swing": is_practice_swing(shot, capture),
         "ball_speed_mph": shot.get("ball_speed_mph"),
         "club_speed_mph": shot.get("club_speed_mph"),
         "club_speed_source": shot.get("club_speed_source"),

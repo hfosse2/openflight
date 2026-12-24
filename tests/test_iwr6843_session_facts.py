@@ -8,6 +8,7 @@ from pathlib import Path
 from openflight.iwr6843.session_facts import (
     TriggerCounts,
     index_by_shot,
+    is_practice_swing,
     load_entries,
     trigger_counts,
 )
@@ -103,3 +104,21 @@ class TestTriggerCounts:
     def test_no_triggers_is_zeros(self):
         counts = trigger_counts([{"type": "shot_detected"}])
         assert counts == TriggerCounts()
+
+
+class TestIsPracticeSwing:
+    def test_shot_flag_or_capture_no_ball_decision(self):
+        """The kiosk's shot-level flag and the board's no-ball decision on
+        the capture both mark a practice swing. The capture source matters
+        when --iwr6843-no-ball-practice is off and the shot flag stays unset."""
+        assert is_practice_swing({"practice_swing": True}, {}) is True
+        assert is_practice_swing({"practice_swing": False}, {"no_ball": {"practice_swing": True}})
+        assert is_practice_swing({}, {"no_ball": {"practice_swing": True}}) is True
+        assert is_practice_swing({"practice_swing": True}, {"no_ball": {"practice_swing": False}})
+
+    def test_absent_or_malformed_sources_are_not_practice(self):
+        assert is_practice_swing({}, {}) is False
+        assert is_practice_swing({"practice_swing": False}, {}) is False
+        assert is_practice_swing({}, {"no_ball": None}) is False
+        assert is_practice_swing({}, {"no_ball": "garbage"}) is False
+        assert is_practice_swing({}, {"no_ball": {"practice_swing": None}}) is False

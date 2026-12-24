@@ -35,6 +35,16 @@ def load_entries(path: Path) -> tuple[list[dict], int]:
     return entries, malformed
 
 
+def is_practice_swing(shot: dict, capture: dict) -> bool:
+    """The shot's practice-swing flag: the kiosk's shot-level flag, or the
+    board's no-ball decision recorded on the capture for when
+    --iwr6843-no-ball-practice is off and the shot flag stays unset."""
+    no_ball = capture.get("no_ball")
+    return bool(shot.get("practice_swing")) or bool(
+        isinstance(no_ball, dict) and no_ball.get("practice_swing")
+    )
+
+
 def index_by_shot(entries: list[dict], entry_type: str) -> tuple[dict, int]:
     """Index entries of one type by shot_number; the last one wins, dups counted."""
     index: dict = {}
@@ -88,6 +98,7 @@ def trigger_counts(entries: list[dict]) -> TriggerCounts:
 __all__ = [
     "TriggerCounts",
     "index_by_shot",
+    "is_practice_swing",
     "load_entries",
     "trigger_counts",
 ]

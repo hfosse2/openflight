@@ -26,6 +26,7 @@ from pathlib import Path
 from statistics import median
 
 from openflight.iwr6843.datasets import RadarPosition, Reference, ShotRecord
+from openflight.iwr6843.session_facts import is_practice_swing
 
 KPH_TO_MPH = 0.621371
 M_TO_YD = 1.093613
@@ -186,7 +187,7 @@ def _session_shot(session_id: str, shot: dict, capture: dict) -> SessionShot:
         "angle_source": shot.get("angle_source"),
         "displayed_vla_source": shot.get("launch_angle_vertical_source"),
         "displayed_hla_source": shot.get("launch_angle_horizontal_source"),
-        "practice_swing": bool(shot.get("practice_swing")),
+        "practice_swing": is_practice_swing(shot, capture),
         "onboard_vla_accepted": onboard_ok
         and _onboard_angle_ok(onboard_metrics, "vertical_launch"),
         "onboard_hla_accepted": onboard_ok
@@ -216,22 +217,30 @@ def _session_shot(session_id: str, shot: dict, capture: dict) -> SessionShot:
 
 
 def load_session(path: str | Path) -> tuple[list[SessionShot], dict]:
-    """Shots with a ball speed, and the session_start config (empty if absent)."""
+    """Shots with a ball speed, and the session_start config (empty if absent).
+
+    Strict: one malformed line raises. Analysis tools that must tolerate a
+    corrupt log parse with session_facts.load_entries and feed the result to
+    session_from_entries instead."""
+    with open(path, encoding="utf-8") as handle:
+        entries = [json.loads(line) for line in handle]
+    return session_from_entries(entries, session_id=Path(path).stem)
+
+
+def session_from_entries(entries: list[dict], *, session_id: str) -> tuple[list[SessionShot], dict]:
+    """The load_session view built from already-parsed entries."""
     shots: dict[int, dict] = {}
     captures: dict[int, dict] = {}
     start: dict = {}
-    session_id = Path(path).stem
-    with open(path, encoding="utf-8") as handle:
-        for line in handle:
-            entry = json.loads(line)
-            kind = entry.get("type")
-            if kind == "session_start":
-                start = entry
-                session_id = entry.get("session_id", session_id)
-            elif kind == "shot_detected":
-                shots[entry["shot_number"]] = entry
-            elif kind == "iwr6843_capture":
-                captures[entry["shot_number"]] = entry
+    for entry in entries:
+        kind = entry.get("type")
+        if kind == "session_start":
+            start = entry
+            session_id = entry.get("session_id", session_id)
+        elif kind == "shot_detected":
+            shots[entry["shot_number"]] = entry
+        elif kind == "iwr6843_capture":
+            captures[entry["shot_number"]] = entry
     out = [
         _session_shot(session_id, shot, captures.get(number, {}))
         for number, shot in sorted(shots.items())
@@ -522,5 +531,6 @@ __all__ = [
     "load_swingsync",
     "pair_by_clock",
     "parse_signed",
+    "session_from_entries",
     "shot_record",
 ]

@@ -94,6 +94,7 @@ def session_log(path: Path, shots: list[dict], *, start: dict | None = None) -> 
                     "type": "iwr6843_capture",
                     "shot_number": shot["number"],
                     "capture_path": f"/home/pi/openflight_sessions/l3dumps/{shot['capture']}",
+                    "no_ball": shot.get("no_ball"),
                     "fire_record": {"source": "range", "cause": "none", "tee_bin": 36},
                     "measurement": {
                         "status": shot.get("lcmf_status", "accepted"),
@@ -310,6 +311,34 @@ def test_logged_carries_per_angle_sources_practice_and_acceptance(tmp_path):
     assert second.logged["onboard_vla_accepted"] is False  # invalid verdict
     assert second.logged["host_vla_accepted"] is False  # no capture, no host measurement
     assert second.logged["host_hla_accepted"] is False
+
+
+def test_practice_swing_counts_capture_only_no_ball_decision(tmp_path):
+    """With --iwr6843-no-ball-practice off the shot-level flag stays false
+    while the capture's no_ball decision still marks a practice swing; the
+    logged flag must reflect both sources or the shot pollutes the eligible
+    coverage denominator."""
+    log = session_log(
+        tmp_path / "session_e.jsonl",
+        [
+            {
+                "number": 1,
+                "seconds": 0,
+                "ball": 100.0,
+                "capture": "c_001.l3dump",
+                "no_ball": {"ops_ball_fits": False, "practice_swing": True},
+            },
+            {
+                "number": 2,
+                "seconds": 20,
+                "ball": 95.0,
+                "capture": "c_002.l3dump",
+            },
+        ],
+    )
+    shots, _ = rb.load_session(log)
+    assert shots[0].logged["practice_swing"] is True
+    assert shots[1].logged["practice_swing"] is False
 
 
 def test_onboard_acceptance_gates_value_implausible_and_fallback(tmp_path):

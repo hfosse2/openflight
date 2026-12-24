@@ -195,6 +195,38 @@ SIGN_STRAIGHT_ORACLE = [
     (3, "2026-12-10T19:00:40.000Z", "7 Iron", 102.0, 76.0, "2.5 L", "16.0"),
 ]
 
+# A practice swing the board measured and the kiosk published as radar-sourced.
+PRACTICE_SHOTS = [
+    {
+        "number": 1,
+        "seconds": 0,
+        "ball": 100.0,
+        "practice": True,
+        "capture": "p_001.l3dump",
+        "vla_source": "radar",
+        "hla_source": "radar",
+        "hla": 4.0,
+    },
+]
+
+PRACTICE_ORACLE = [
+    (1, "2026-12-10T19:00:00.000Z", "7 Iron", 100.0, 75.0, "4.5 R", "18.0"),
+]
+
+# Displayed 0.0 and -0.0 against a positive and a negative oracle sign, plus
+# one genuinely matching sign as the control.
+ZERO_SIGN_SHOTS = [
+    {"number": 1, "seconds": 0, "ball": 100.0, "hla": 0.0, "hla_source": "radar"},
+    {"number": 2, "seconds": 20, "ball": 95.0, "hla": -0.0, "hla_source": "radar"},
+    {"number": 3, "seconds": 40, "ball": 102.0, "hla": -4.5, "hla_source": "radar"},
+]
+
+ZERO_SIGN_ORACLE = [
+    (1, "2026-12-10T19:00:00.000Z", "7 Iron", 100.0, 75.0, "4.5 R", "18.0"),
+    (2, "2026-12-10T19:00:20.000Z", "7 Iron", 95.0, 70.0, "4.5 L", "14.0"),
+    (3, "2026-12-10T19:00:40.000Z", "7 Iron", 102.0, 76.0, "4.5 L", "16.0"),
+]
+
 
 def cohort(tool, tmp_path):
     """The fixture session and oracle, paired, as one report dict."""
@@ -237,6 +269,18 @@ class TestPairingAndFunnel:
         assert unpaired_oracle[0].displayed_vla_source is None
         published = [r for r in paired if r.displayed_vla_source == "radar"]
         assert len(published) == 2
+
+    def test_malformed_line_is_skipped_not_fatal(self, tool, tmp_path):
+        """A truncated JSONL line is counted and skipped; the rest of the
+        session still pairs and reports instead of aborting."""
+        session = session_log(tmp_path / "m.jsonl", SHOTS)
+        text = session.read_text(encoding="utf-8")
+        session.write_text("{ truncated\n" + text, encoding="utf-8")
+        oracle = swingsync(tmp_path / "m.csv", ORACLE)
+        report = tool.build_report(session, oracle, match_window_s=3.0)
+        assert report["malformed_lines"] == 1
+        assert report["pairing"]["paired"] == 3
+        assert report["funnel"]["ops_shots"] == 4
 
     def test_ops_shot_records_capture_validity(self, tool):
         def shot(number: int, logged: dict) -> rb.SessionShot:
@@ -462,6 +506,31 @@ class TestErrorStatistics:
         assert sign["straight_count"] == 1
         assert sign["straight_median_abs_deg"] == pytest.approx(1.0)
         assert sign["straight_median_signed_deg"] == pytest.approx(1.0)
+
+    def test_practice_swing_stays_out_of_accuracy_cohorts(self, tool, tmp_path):
+        """A paired radar-sourced practice swing belongs to the non-shot
+        accounting, not the end-to-end accuracy cohorts: no error rows, no
+        sign cohort, and the coverage section counts it as practice."""
+        session = session_log(tmp_path / "p.jsonl", PRACTICE_SHOTS)
+        oracle = swingsync(tmp_path / "p.csv", PRACTICE_ORACLE)
+        report = tool.build_report(session, oracle, match_window_s=3.0)
+        assert all(row["count"] == 0 for row in report["accuracy"]["fields"])
+        assert report["accuracy"]["by_club"] == {}
+        sign = report["accuracy"]["sign_straight"]
+        assert sign["sign_total"] == 0
+        assert sign["sign_correct"] == 0
+        assert report["end_to_end"]["practice_excluded"] == 1
+        assert report["end_to_end"]["vla"]["eligible"] == 0
+
+    def test_zero_displayed_hla_fails_the_sign_gate(self, tool, tmp_path):
+        """Displayed 0.0 (or -0.0) has no direction, so it cannot validate a
+        nonzero oracle sign in either direction; a matching nonzero sign still
+        passes."""
+        session = session_log(tmp_path / "z.jsonl", ZERO_SIGN_SHOTS)
+        oracle = swingsync(tmp_path / "z.csv", ZERO_SIGN_ORACLE)
+        sign = tool.build_report(session, oracle, match_window_s=3.0)["accuracy"]["sign_straight"]
+        assert sign["sign_total"] == 3
+        assert sign["sign_correct"] == 1
 
     def test_format_report_includes_accuracy(self, tool, tmp_path):
         text = tool.format_report(cohort(tool, tmp_path))

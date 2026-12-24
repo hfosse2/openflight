@@ -150,9 +150,12 @@ def _paired_deltas(
     pairing: rb.Pairing,
 ) -> list[tuple[rb.TrackmanShot, dict[str, float]]]:
     """Per paired shot, the radar-sourced displayed-minus-oracle angle
-    deltas, with the oracle shot for its club."""
+    deltas, with the oracle shot for its club. Practice swings are excluded:
+    they belong to the non-shot accounting, not the end-to-end accuracy."""
     out = []
     for shot, tm in pairing.pairs:
+        if shot.logged.get("practice_swing"):
+            continue
         delta: dict[str, float] = {}
         if shot.logged.get("displayed_vla_source") == RADAR_SOURCE:
             value = shot.logged.get("displayed_vla_deg")
@@ -188,12 +191,17 @@ def error_records_by_club(pairing: rb.Pairing) -> dict[str, list[ReferenceError]
 
 def sign_and_straight(pairing: rb.Pairing) -> dict:
     """Left/right sign accuracy for |oracle HLA| >= 3 deg and the straight-shot
-    bias for |oracle HLA| <= 2 deg, over radar-sourced displayed HLA."""
+    bias for |oracle HLA| <= 2 deg, over radar-sourced displayed HLA of
+    non-practice shots. A sign counts correct only when displayed and oracle
+    share a strictly nonzero sign: a zero displayed HLA has no direction and
+    cannot validate one."""
     sign_total = 0
     sign_correct = 0
     straight_abs: list[float] = []
     straight_signed: list[float] = []
     for shot, tm in pairing.pairs:
+        if shot.logged.get("practice_swing"):
+            continue
         hla_delta = _radar_hla_delta(shot, tm)
         if hla_delta is None:
             continue
@@ -201,7 +209,7 @@ def sign_and_straight(pairing: rb.Pairing) -> dict:
         displayed = oracle + hla_delta
         if abs(oracle) >= SIGN_THRESHOLD_DEG:
             sign_total += 1
-            if (displayed >= 0) == (oracle >= 0):
+            if displayed * oracle > 0:
                 sign_correct += 1
         elif abs(oracle) <= rb.SHAPE_STRAIGHT_DEG:
             straight_abs.append(abs(hla_delta))
@@ -219,7 +227,7 @@ def build_report(session_path: Path, oracle_path: Path, *, match_window_s: float
     """Pair the session with the oracle export and account every shot."""
     entries, malformed = load_entries(session_path)
     captures, _duplicates = index_by_shot(entries, "iwr6843_capture")
-    session_shots, _start = rb.load_session(session_path)
+    session_shots, _start = rb.session_from_entries(entries, session_id=Path(session_path).stem)
     oracle = rb.load_swingsync(oracle_path)
     pairing = rb.pair_by_clock(session_shots, oracle, match_window_s=match_window_s)
     ops = ops_shot_records(session_shots, captures)
