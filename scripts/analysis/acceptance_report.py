@@ -84,10 +84,13 @@ BOOTSTRAP_SEED = 42  # the report is deterministic (§14.4): a fixed seed, repro
 class _MetricSpec:
     """One compared metric: the report field name — the TrackmanShot attribute
     with the same name carries its oracle value — and the logged keys holding
-    each estimator's value and acceptance flag."""
+    each estimator's value and acceptance flag. The onboard value is the
+    published, radar-sourced displayed angle (the corrected frame); the host
+    value is the logged host measurement (already corrected)."""
 
     field: str
-    onboard_key: str
+    displayed_key: str
+    displayed_source_key: str
     host_key: str
     onboard_ok: str
     host_ok: str
@@ -96,14 +99,16 @@ class _MetricSpec:
 METRIC_SPECS = (
     _MetricSpec(
         "vertical_launch_deg",
-        "onboard_vla_metric",
+        "displayed_vla_deg",
+        "displayed_vla_source",
         "lcmf_vla_deg",
         "onboard_vla_accepted",
         "host_vla_accepted",
     ),
     _MetricSpec(
         "horizontal_launch_deg",
-        "onboard_hla_metric",
+        "displayed_hla_deg",
+        "displayed_hla_source",
         "host_hla_deg",
         "onboard_hla_accepted",
         "host_hla_accepted",
@@ -298,7 +303,14 @@ def _common_subset(pairing: rb.Pairing, spec: _MetricSpec) -> dict:
     with each estimator's error against the oracle where it has a value and
     the per-shot onboard-minus-host delta (which needs no oracle). Shared by
     the comparison section and the bootstrap CIs so the two agree by
-    construction."""
+    construction.
+
+    Both sides are scored in the published, corrected frame: the board
+    measures with azimuth offset 0 and the configured tilt, and the kiosk
+    adds those corrections only when publishing (server.py), so the onboard
+    side is the radar-sourced displayed value — never the raw onboard
+    metric, which would leak tilt/azimuth into every error and the delta.
+    The logged host measurement is already corrected (runtime.py)."""
     common = 0
     missing_oracle = 0
     onboard: list[ReferenceError] = []
@@ -310,15 +322,17 @@ def _common_subset(pairing: rb.Pairing, spec: _MetricSpec) -> dict:
             continue
         if not (logged.get(spec.onboard_ok) and logged.get(spec.host_ok)):
             continue
+        displayed = logged.get(spec.displayed_key)
+        if logged.get(spec.displayed_source_key) != RADAR_SOURCE or displayed is None:
+            continue
         common += 1
-        onboard_value = (logged.get(spec.onboard_key) or {}).get("value")
         host_value = logged.get(spec.host_key)
-        delta.append(ReferenceError({spec.field: onboard_value - host_value}))
+        delta.append(ReferenceError({spec.field: displayed - host_value}))
         truth = getattr(tm, spec.field)
         if truth is None:
             missing_oracle += 1
             continue
-        onboard.append(ReferenceError({spec.field: onboard_value - truth}))
+        onboard.append(ReferenceError({spec.field: displayed - truth}))
         host.append(ReferenceError({spec.field: host_value - truth}))
     return {
         "common": common,
@@ -335,7 +349,9 @@ def paired_comparison(pairing: rb.Pairing) -> dict:
     artificially improve either estimator's error. Per-estimator errors need
     an oracle value and are counted against it; the onboard-minus-host delta
     needs none. Practice swings are excluded, as in every other accuracy
-    cohort. Each block's rows use the metric's own field name."""
+    cohort. Both sides are scored in the published, tilt/azimuth-corrected
+    frame (see _common_subset). Each block's rows use the metric's own
+    field name."""
     result: dict = {}
     for spec in METRIC_SPECS:
         subset = _common_subset(pairing, spec)

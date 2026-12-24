@@ -290,6 +290,8 @@ PAIRED_COMPARISON_SHOTS = [
         "seconds": 0,
         "ball": 100.0,
         "capture": "pc_001.l3dump",
+        "vla": 15.0,
+        "hla": -1.0,
         "vla_source": "radar",
         "hla_source": "radar",
         "onboard": {
@@ -309,6 +311,8 @@ PAIRED_COMPARISON_SHOTS = [
         "seconds": 20,
         "ball": 95.0,
         "capture": "pc_002.l3dump",
+        "vla": 14.0,
+        "hla": -2.0,
         "vla_source": "radar",
         "hla_source": "radar",
         "onboard": {
@@ -328,6 +332,8 @@ PAIRED_COMPARISON_SHOTS = [
         "seconds": 40,
         "ball": 102.0,
         "capture": "pc_003.l3dump",
+        "vla": 16.0,
+        "hla": -1.0,
         "vla_source": "estimated",
         "hla_source": "estimated",
         "onboard": {
@@ -346,6 +352,8 @@ PAIRED_COMPARISON_SHOTS = [
         "ball": 70.0,
         "practice": True,
         "capture": "pc_004.l3dump",
+        "vla": 16.0,
+        "hla": -1.0,
         "vla_source": "radar",
         "hla_source": "radar",
         "onboard": {
@@ -375,6 +383,8 @@ ALL_ORACLE_MISSING_SHOTS = [
         "seconds": 0,
         "ball": 100.0,
         "capture": "am_001.l3dump",
+        "vla": 15.0,
+        "hla": -1.0,
         "vla_source": "radar",
         "hla_source": "radar",
         "onboard": {
@@ -393,6 +403,34 @@ ALL_ORACLE_MISSING_SHOTS = [
 
 ALL_ORACLE_MISSING_ORACLE = [
     (1, "2026-12-10T19:00:00.000Z", "7 Iron", 100.0, 75.0, "", "18.0"),
+]
+
+CORRECTED_FRAME_SHOTS = [
+    {
+        "number": 1,
+        "seconds": 0,
+        "ball": 100.0,
+        "capture": "cf_001.l3dump",
+        "vla": 25.0,  # published: raw 15.0 + 10 deg tilt correction
+        "hla": 1.5,  # published: raw -1.0 + 2.5 deg azimuth offset
+        "vla_source": "radar",
+        "hla_source": "radar",
+        "onboard": {
+            "verdict": "valid",
+            "metrics": {
+                "vertical_launch": {"value": 15.0, "implausible": False, "fallback": False},
+                "horizontal_launch": {"value": -1.0, "implausible": False, "fallback": False},
+            },
+        },
+        "lcmf_status": "accepted",
+        "lcmf": 17.0,
+        "host_hla": -0.5,
+        "host_hla_status": "hlcmf_v1_accepted",
+    },
+]
+
+CORRECTED_FRAME_ORACLE = [
+    (1, "2026-12-10T19:00:00.000Z", "7 Iron", 100.0, 75.0, "1.5 R", "18.0"),
 ]
 
 
@@ -811,6 +849,27 @@ class TestPairedComparison:
         assert (hla["common"], hla["scored"], hla["missing_oracle"]) == (1, 0, 1)
         delta_row = next(row for row in hla["delta"] if row["field"] == "horizontal_launch_deg")
         assert delta_row["count"] == 1
+
+    def test_comparison_scores_the_published_corrected_frame(self, tool, tmp_path):
+        """The board measures with azimuth offset 0 and the configured tilt;
+        the kiosk adds those corrections only when publishing (server.py),
+        and the logged host measurement is already corrected (runtime.py).
+        The comparison must score the radar-sourced displayed values, not the
+        raw onboard metrics, or tilt/azimuth leak into errors and the delta:
+        raw scoring would give VLA bias -3.0 and delta -2.0 instead."""
+        session = session_log(tmp_path / "cf.jsonl", CORRECTED_FRAME_SHOTS)
+        oracle = swingsync(tmp_path / "cf.csv", CORRECTED_FRAME_ORACLE)
+        comparison = tool.build_report(session, oracle, match_window_s=3.0)["paired_comparison"]
+        vla = comparison["vertical_launch_deg"]
+        onboard = next(row for row in vla["onboard"] if row["field"] == "vertical_launch_deg")
+        delta = next(row for row in vla["delta"] if row["field"] == "vertical_launch_deg")
+        assert onboard["bias"] == pytest.approx(7.0)
+        assert delta["bias"] == pytest.approx(8.0)
+        hla = comparison["horizontal_launch_deg"]
+        hla_onboard = next(row for row in hla["onboard"] if row["field"] == "horizontal_launch_deg")
+        hla_delta = next(row for row in hla["delta"] if row["field"] == "horizontal_launch_deg")
+        assert hla_onboard["bias"] == pytest.approx(0.0)
+        assert hla_delta["bias"] == pytest.approx(2.0)
 
 
 class TestBootstrapCis:
