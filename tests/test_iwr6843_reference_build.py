@@ -66,22 +66,28 @@ def session_log(path: Path, shots: list[dict], *, start: dict | None = None) -> 
         entries.append({"type": "session_start", "session_id": path.stem, **start})
     for shot in shots:
         stamp = (T0 + timedelta(seconds=shot["seconds"] + SKEW_S)).isoformat()
-        entries.append(
-            {
-                "type": "shot_detected",
-                "shot_number": shot["number"],
-                "timestamp": stamp,
-                "ball_speed_raw_mph": shot["ball"],
-                "club_speed_mph": shot.get("club_speed", 80.0),
-                "spin_rpm": shot.get("spin", 5000.0),
-                "spin_at_upper_rail": shot.get("rail", False),
-                "launch_angle_vertical": shot.get("vla", 19.3),
-                "launch_angle_horizontal": shot.get("hla", -1.0),
-                "angle_source": "estimated",
-                "club": "7-iron",
-                "iwr6843_onboard": {"verdict": "partial", "ball_points": 3},
-            }
-        )
+        entry = {
+            "type": "shot_detected",
+            "shot_number": shot["number"],
+            "timestamp": stamp,
+            "ball_speed_raw_mph": shot["ball"],
+            "club_speed_mph": shot.get("club_speed", 80.0),
+            "spin_rpm": shot.get("spin", 5000.0),
+            "spin_at_upper_rail": shot.get("rail", False),
+            "launch_angle_vertical": shot.get("vla", 19.3),
+            "launch_angle_horizontal": shot.get("hla", -1.0),
+            "angle_source": "estimated",
+            "club": "7-iron",
+            "iwr6843_onboard": shot.get("onboard", {"verdict": "partial", "ball_points": 3}),
+        }
+        for key in (
+            "launch_angle_vertical_source",
+            "launch_angle_horizontal_source",
+            "practice_swing",
+        ):
+            if key in shot:
+                entry[key] = shot[key]
+        entries.append(entry)
         if shot.get("capture"):
             entries.append(
                 {
@@ -93,6 +99,8 @@ def session_log(path: Path, shots: list[dict], *, start: dict | None = None) -> 
                         "status": shot.get("lcmf_status", "accepted"),
                         "launch_angle_deg": shot.get("lcmf", 17.0),
                         "tracker_quality": shot.get("quality", "ok"),
+                        "horizontal_deg": shot.get("host_hla"),
+                        "horizontal_status": shot.get("host_hla_status"),
                         "components_deg": {
                             "channel_two8_deg": shot.get("two8", 16.0),
                             "channel_four4_path_tdm_deg": shot.get("four4", 18.0),
@@ -239,6 +247,139 @@ def test_load_session_joins_capture_and_logs_live_values(tmp_path):
     assert shot.logged["onboard_verdict"] == "partial"
     assert shot.logged["fire_source"] == "range"
     assert set(shot.logged) <= set(LOGGED_FIELDS)
+    # Defaults for a log without the per-angle fields (older sessions).
+    assert shot.logged["displayed_vla_source"] is None
+    assert shot.logged["displayed_hla_source"] is None
+    assert shot.logged["practice_swing"] is False
+    assert shot.logged["onboard_vla_accepted"] is False
+    assert shot.logged["host_vla_accepted"] is True
+    assert shot.logged["host_hla_accepted"] is False
+
+
+def test_logged_carries_per_angle_sources_practice_and_acceptance(tmp_path):
+    log = session_log(
+        tmp_path / "session_c.jsonl",
+        [
+            {
+                "number": 1,
+                "seconds": 0,
+                "ball": 100.0,
+                "capture": "c_001.l3dump",
+                "launch_angle_vertical_source": "radar",
+                "launch_angle_horizontal_source": "estimated",
+                "practice_swing": False,
+                "onboard": {
+                    "verdict": "valid",
+                    "metrics": {
+                        "vertical_launch": {
+                            "value": 15.0,
+                            "implausible": False,
+                            "fallback": False,
+                        },
+                        "horizontal_launch": {
+                            "value": -1.0,
+                            "implausible": False,
+                            "fallback": True,
+                        },
+                    },
+                },
+                "host_hla": -0.5,
+                "host_hla_status": "hlcmf_v1_accepted",
+            },
+            {
+                "number": 2,
+                "seconds": 20,
+                "ball": 95.0,
+                "practice_swing": True,
+                "onboard": {"verdict": "invalid"},
+                "lcmf_status": "hlcmf_v1_low_coherence",
+                "lcmf": None,
+            },
+        ],
+    )
+    shots, _ = rb.load_session(log)
+    first, second = shots
+    assert first.logged["displayed_vla_source"] == "radar"
+    assert first.logged["displayed_hla_source"] == "estimated"
+    assert first.logged["practice_swing"] is False
+    assert first.logged["onboard_vla_accepted"] is True
+    assert first.logged["onboard_hla_accepted"] is False  # tee fallback withheld
+    assert first.logged["host_vla_accepted"] is True
+    assert first.logged["host_hla_accepted"] is True
+    assert second.logged["practice_swing"] is True
+    assert second.logged["onboard_vla_accepted"] is False  # invalid verdict
+    assert second.logged["host_vla_accepted"] is False  # no capture, no host measurement
+    assert second.logged["host_hla_accepted"] is False
+
+
+def test_onboard_acceptance_gates_value_implausible_and_fallback(tmp_path):
+    def metric(value: float | None, **flags) -> dict:
+        return {
+            "value": value,
+            "implausible": flags.get("implausible", False),
+            "fallback": flags.get("fallback", False),
+        }
+
+    log = session_log(
+        tmp_path / "session_d.jsonl",
+        [
+            {
+                "number": 1,
+                "seconds": 0,
+                "ball": 100.0,
+                "onboard": {
+                    "verdict": "valid",
+                    "metrics": {
+                        "vertical_launch": metric(None),
+                        "horizontal_launch": metric(1.0, implausible=True),
+                    },
+                },
+            },
+            {
+                "number": 2,
+                "seconds": 20,
+                "ball": 100.0,
+                "onboard": {
+                    "verdict": "partial",
+                    "metrics": {
+                        "vertical_launch": metric(15.0),
+                        "horizontal_launch": metric(1.0),
+                    },
+                },
+            },
+        ],
+    )
+    shots, _ = rb.load_session(log)
+    assert shots[0].logged["onboard_vla_accepted"] is False  # no value
+    assert shots[0].logged["onboard_hla_accepted"] is False  # implausible
+    assert shots[1].logged["onboard_vla_accepted"] is True  # partial is publishable
+    assert shots[1].logged["onboard_hla_accepted"] is True
+
+
+def test_host_hla_acceptance_needs_an_angle(tmp_path):
+    log = session_log(
+        tmp_path / "session_e.jsonl",
+        [
+            {
+                "number": 1,
+                "seconds": 0,
+                "ball": 100.0,
+                "capture": "e_001.l3dump",
+                "host_hla_status": "hlcmf_v1_accepted",
+            },
+            {
+                "number": 2,
+                "seconds": 20,
+                "ball": 100.0,
+                "capture": "e_002.l3dump",
+                "host_hla": 0.5,
+                "host_hla_status": "hlcmf_v1_low_coherence",
+            },
+        ],
+    )
+    shots, _ = rb.load_session(log)
+    assert shots[0].logged["host_hla_accepted"] is False  # status but no angle
+    assert shots[1].logged["host_hla_accepted"] is False  # angle but not accepted
 
 
 def test_load_session_shot_without_capture_or_ball_speed(tmp_path):

@@ -347,6 +347,13 @@ LOGGED_FIELDS = (
     "displayed_vla_deg",  # what the kiosk showed
     "displayed_hla_deg",
     "angle_source",  # "estimated", "iwr6843", ...
+    "displayed_vla_source",  # per-angle displayed source; "radar" is measured
+    "displayed_hla_source",
+    "practice_swing",
+    "onboard_vla_accepted",  # the board's angle metrics passed the publication gate
+    "onboard_hla_accepted",
+    "host_vla_accepted",  # host LCMF-v1 accepted the track (logged with --debug only)
+    "host_hla_accepted",
     "lcmf_status",  # host LCMF-v1 (logged with --debug only)
     "lcmf_vla_deg",
     "lcmf_tracker_quality",

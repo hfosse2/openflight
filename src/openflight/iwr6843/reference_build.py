@@ -155,11 +155,27 @@ def _lcmf_fields(measurement: dict) -> dict:
     }
 
 
+def _onboard_angle_ok(metrics: dict, name: str) -> bool:
+    """Whether one board angle metric would be published: a value, not
+    implausible, not the tee fallback. Mirrors the server's publication gate
+    (_launch_angle_withheld), applied to the logged metrics."""
+    metric = metrics.get(name) or {}
+    return (
+        metric.get("value") is not None
+        and not metric.get("implausible")
+        and not metric.get("fallback")
+    )
+
+
 def _session_shot(session_id: str, shot: dict, capture: dict) -> SessionShot:
     measurement = capture.get("measurement") or {}
     fire = capture.get("fire_record") or {}
     onboard = shot.get("iwr6843_onboard") or {}
     ball = shot.get("ball_speed_raw_mph") or shot.get("ball_speed_mph")
+    onboard_metrics = onboard.get("metrics") or {}
+    onboard_ok = onboard.get("verdict") != "invalid"
+    # Host acceptance mirrors lcmf.Measurement.accepted (VLA) and the
+    # hlcmf_v1_accepted status (HLA).
     logged = {
         "ops_ball_speed_mph": ball,
         "ops_club_speed_mph": shot.get("club_speed_mph"),
@@ -168,6 +184,17 @@ def _session_shot(session_id: str, shot: dict, capture: dict) -> SessionShot:
         "displayed_vla_deg": shot.get("launch_angle_vertical"),
         "displayed_hla_deg": shot.get("launch_angle_horizontal"),
         "angle_source": shot.get("angle_source"),
+        "displayed_vla_source": shot.get("launch_angle_vertical_source"),
+        "displayed_hla_source": shot.get("launch_angle_horizontal_source"),
+        "practice_swing": bool(shot.get("practice_swing")),
+        "onboard_vla_accepted": onboard_ok
+        and _onboard_angle_ok(onboard_metrics, "vertical_launch"),
+        "onboard_hla_accepted": onboard_ok
+        and _onboard_angle_ok(onboard_metrics, "horizontal_launch"),
+        "host_vla_accepted": measurement.get("launch_angle_deg") is not None
+        and str(measurement.get("status") or "").startswith("accepted"),
+        "host_hla_accepted": measurement.get("horizontal_deg") is not None
+        and str(measurement.get("horizontal_status") or "").endswith("accepted"),
         **_lcmf_fields(measurement),
         "onboard_verdict": onboard.get("verdict"),
         "onboard_ball_points": onboard.get("ball_points"),
