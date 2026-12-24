@@ -40,7 +40,8 @@ RADAR_SOURCE = "radar"
 class ReferenceShot:
     """One oracle (reference) shot for end-to-end coverage, with its paired
     OPS facts. ``displayed_*`` are ``None`` when the shot never paired with an
-    OPS shot; ``practice_swing`` can only be true for a paired shot."""
+    OPS shot; ``practice_swing`` mirrors the session log's flag, so an
+    unpaired session shot can carry it too."""
 
     vla_deg: float | None
     hla_deg: float | None

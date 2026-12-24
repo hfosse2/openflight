@@ -263,6 +263,31 @@ def test_load_session_joins_capture_and_logs_live_values(tmp_path):
     assert shot.logged["host_hla_accepted"] is False
 
 
+def test_load_session_raises_on_a_corrupt_line(tmp_path):
+    """load_session stays strict after the tolerant-parsing refactor: one
+    corrupt JSON line raises. Tools that need tolerance parse with
+    session_facts.load_entries and feed session_from_entries instead."""
+    log = tmp_path / "strict.jsonl"
+    log.write_text('{"type": "session_start"}\nnot json at all\n', encoding="utf-8")
+    with pytest.raises(json.JSONDecodeError):
+        rb.load_session(log)
+
+
+def test_load_session_raises_on_a_shot_without_a_number(tmp_path):
+    """Valid JSON is not enough for the strict loader: a shot_detected entry
+    missing shot_number raises rather than being skipped."""
+    log = tmp_path / "strict2.jsonl"
+    log.write_text(
+        json.dumps(
+            {"type": "shot_detected", "timestamp": T0.isoformat(), "ball_speed_raw_mph": 100.0}
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(KeyError):
+        rb.load_session(log)
+
+
 def test_logged_carries_per_angle_sources_practice_and_acceptance(tmp_path):
     log = session_log(
         tmp_path / "session_c.jsonl",

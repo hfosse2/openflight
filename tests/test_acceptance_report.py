@@ -369,6 +369,32 @@ PAIRED_COMPARISON_ORACLE = [
     (4, "2026-12-10T19:01:00.000Z", "7 Iron", 70.0, 66.0, "1.0 R", "14.0"),
 ]
 
+ALL_ORACLE_MISSING_SHOTS = [
+    {
+        "number": 1,
+        "seconds": 0,
+        "ball": 100.0,
+        "capture": "am_001.l3dump",
+        "vla_source": "radar",
+        "hla_source": "radar",
+        "onboard": {
+            "verdict": "valid",
+            "metrics": {
+                "vertical_launch": {"value": 15.0, "implausible": False, "fallback": False},
+                "horizontal_launch": {"value": -1.0, "implausible": False, "fallback": False},
+            },
+        },
+        "lcmf_status": "accepted",
+        "lcmf": 17.0,
+        "host_hla": -0.5,
+        "host_hla_status": "hlcmf_v1_accepted",
+    },
+]
+
+ALL_ORACLE_MISSING_ORACLE = [
+    (1, "2026-12-10T19:00:00.000Z", "7 Iron", 100.0, 75.0, "", "18.0"),
+]
+
 
 def cohort(tool, tmp_path):
     """The fixture session and oracle, paired, as one report dict."""
@@ -769,6 +795,22 @@ class TestPairedComparison:
         assert "host vs onboard" in text
         assert "onboard error vs oracle" in text
         assert "delta: onboard minus host" in text
+
+    def test_format_notes_when_every_oracle_value_is_missing(self, tool, tmp_path):
+        """common > 0 but scored == 0 means every oracle value is missing:
+        the report says that, instead of the field-stats placeholder about a
+        field mismatch. The delta needs no oracle, so its stats still render."""
+        session = session_log(tmp_path / "am.jsonl", ALL_ORACLE_MISSING_SHOTS)
+        oracle = swingsync(tmp_path / "am.csv", ALL_ORACLE_MISSING_ORACLE)
+        report = tool.build_report(session, oracle, match_window_s=3.0)
+        text = tool.format_report(report)
+        assert "horizontal_launch_deg onboard error vs oracle: no scored shots" in text
+        assert "horizontal_launch_deg host error vs oracle: no scored shots" in text
+        assert "vertical_launch_deg onboard error vs oracle" in text
+        hla = report["paired_comparison"]["horizontal_launch_deg"]
+        assert (hla["common"], hla["scored"], hla["missing_oracle"]) == (1, 0, 1)
+        delta_row = next(row for row in hla["delta"] if row["field"] == "horizontal_launch_deg")
+        assert delta_row["count"] == 1
 
 
 class TestBootstrapCis:

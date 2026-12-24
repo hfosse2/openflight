@@ -550,6 +550,9 @@ def format_report(report: dict) -> str:
                 ("host", "host error vs oracle"),
                 ("delta", "delta: onboard minus host"),
             ):
+                if label != "delta" and not block["scored"]:
+                    lines.append(f"  {field} {title}: no scored shots, all oracle values missing")
+                    continue
                 lines.append(
                     format_field_stats(
                         [FieldStats(**row) for row in block[label]],
