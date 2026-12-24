@@ -226,12 +226,25 @@ OPS_CHECK = {
 }
 
 
+def trigger_entry(accepted: bool, trigger_type: str = "iwr6843", reason: str = "") -> dict:
+    return {
+        "ts": "2026-12-23T10:11:59",
+        "type": "trigger_event",
+        "trigger_type": trigger_type,
+        "accepted": accepted,
+        "reason": reason,
+        "latency_ms": 0.01,
+    }
+
+
 def three_shot_session_lines():
     return [
         entry_line(SESSION_START),
+        entry_line(trigger_entry(True)),
         entry_line(shot_entry(1, onboard=onboard_packet())),
         entry_line(capture_entry(1)),
         entry_line(dict(OPS_CHECK)),
+        entry_line(trigger_entry(True)),
         entry_line(
             shot_entry(
                 2,
@@ -252,6 +265,7 @@ def three_shot_session_lines():
                 no_ball={"verdict": {}, "ops_ball_fits": False, "practice_swing": True},
             )
         ),
+        entry_line(trigger_entry(False, reason="no ball flight")),
         entry_line(shot_entry(3, vla_source="estimated", hla_source="estimated")),
     ]
 
@@ -272,6 +286,11 @@ class TestKioskSession:
         assert counts["practice_swings"] == 1
         assert counts["capture_entries"] == 2
         assert counts["zero_byte_captures"] == 1
+        assert counts["triggers_total"] == 3
+        assert counts["triggers_accepted"] == 2
+        assert counts["triggers_rejected"] == 1
+        assert counts["trigger_types"] == {"iwr6843": 3}
+        assert counts["trigger_reject_reasons"] == {"no ball flight": 1}
         assert counts["capture_error"] == {
             "none": 1,
             "no capture matched the OPS impact timestamp": 1,
@@ -335,6 +354,7 @@ class TestKioskSession:
         report = summarize_lines(tool, tmp_path, [])
         assert report["format"] == "kiosk_session"
         assert report["counts"]["shots"] == 0
+        assert report["counts"]["triggers_total"] == 0
         assert report["shots"] == []
 
     def test_single_channel_accepted_counted(self, tool, tmp_path):
@@ -476,6 +496,8 @@ class TestOutput:
         report = summarize_lines(tool, tmp_path, three_shot_session_lines())
         text = tool.format_report(report)
         assert "kiosk_session" in text
+        assert "triggers 3  accepted 2  rejected 1" in text
+        assert "trigger reject reasons: no ball flight=1" in text
         assert "host VLA status: accepted=1" in text
         assert "no capture matched the OPS impact timestamp=1" in text
 

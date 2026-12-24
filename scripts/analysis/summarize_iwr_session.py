@@ -4,14 +4,14 @@
     uv run python scripts/analysis/summarize_iwr_session.py SESSION.jsonl [...] [--json OUT.json]
 
 Reads kiosk ``session_*.jsonl`` logs (``shot_detected`` + ``iwr6843_capture``
-+ ``iwr_ops_comparison`` joined by shot number) and ``calibrate.py``
-``calibration_session.jsonl`` files. Reports status counts -- every capture
-error, host estimator status, onboard verdict, displayed angle source, HLA
-status and trigger-aim state, not only accepted shots -- plus one row per
-shot with the fields the failure-classification table needs. Ball type,
-oracle values and the git commit live in operator notes and manifests, not
-in the JSONL. No hardware or UART access: safe on the offline analysis
-machine.
++ ``iwr_ops_comparison`` + ``trigger_event`` joined by shot number) and
+``calibrate.py`` ``calibration_session.jsonl`` files. Reports status counts --
+every capture error, host estimator status, onboard verdict, displayed angle
+source, HLA status, trigger-aim state and trigger outcome, not only accepted
+shots -- plus one row per shot with the fields the failure-classification
+table needs. Ball type, oracle values and the git commit live in operator
+notes and manifests, not in the JSONL. No hardware or UART access: safe on
+the offline analysis machine.
 """
 
 from __future__ import annotations
@@ -21,6 +21,13 @@ import json
 import sys
 from collections import Counter
 from pathlib import Path
+
+from openflight.iwr6843.session_facts import (
+    TriggerCounts,
+    index_by_shot,
+    load_entries,
+    trigger_counts,
+)
 
 CALIBRATION_TYPES = frozenset(
     {"iwr6843_calibration_start", "iwr6843_calibration_shot", "iwr6843_calibration_summary"}
@@ -43,27 +50,6 @@ CALIBRATION_SETUP_KEYS = (
     "tee_range_m",
     "shots_requested",
 )
-
-
-def load_entries(path: Path) -> tuple[list[dict], int]:
-    """Return (entries, malformed_line_count); unparseable lines are skipped."""
-    entries: list[dict] = []
-    malformed = 0
-    with path.open(encoding="utf-8") as handle:
-        for line in handle:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                entry = json.loads(line)
-            except json.JSONDecodeError:
-                malformed += 1
-                continue
-            if isinstance(entry, dict):
-                entries.append(entry)
-            else:
-                malformed += 1
-    return entries, malformed
 
 
 def _metric_view(metric: dict | None) -> dict | None:
@@ -140,20 +126,6 @@ def _trigger_aim_view(aim: dict | None) -> dict | None:
     }
 
 
-def _index_by_shot(entries: list[dict], entry_type: str) -> tuple[dict, int]:
-    """Index entries of one type by shot_number; the last one wins, dups counted."""
-    index: dict = {}
-    duplicates = 0
-    for entry in entries:
-        if entry.get("type") != entry_type:
-            continue
-        number = entry.get("shot_number")
-        if number in index:
-            duplicates += 1
-        index[number] = entry
-    return index, duplicates
-
-
 def _kiosk_shot_row(shot: dict, capture: dict | None, ops_check: dict | None) -> dict:
     capture = capture or {}
     no_ball = capture.get("no_ball")
@@ -197,7 +169,9 @@ def _kiosk_shot_row(shot: dict, capture: dict | None, ops_check: dict | None) ->
     }
 
 
-def _kiosk_counts(rows: list[dict], capture_duplicates: int, orphan_captures: int) -> dict:
+def _kiosk_counts(
+    rows: list[dict], capture_duplicates: int, orphan_captures: int, triggers: TriggerCounts
+) -> dict:
     capture_errors: Counter = Counter()
     host_status: Counter = Counter()
     host_hla_status: Counter = Counter()
@@ -246,6 +220,11 @@ def _kiosk_counts(rows: list[dict], capture_duplicates: int, orphan_captures: in
         "capture_entries": sum(1 for row in rows if row["capture"]["present"]),
         "duplicate_capture_entries": capture_duplicates,
         "zero_byte_captures": zero_byte,
+        "triggers_total": triggers.total,
+        "triggers_accepted": triggers.accepted,
+        "triggers_rejected": triggers.rejected,
+        "trigger_types": triggers.by_type,
+        "trigger_reject_reasons": triggers.reject_reasons,
         "capture_error": dict(capture_errors),
         "host_vla_status": dict(host_status),
         "host_hla_status": dict(host_hla_status),
@@ -266,8 +245,8 @@ def summarize_kiosk_session(path: Path, entries: list[dict], malformed: int) -> 
     """Join shot_detected + iwr6843_capture + ops comparison entries into per-shot rows."""
     start = next((entry for entry in entries if entry.get("type") == "session_start"), {})
     shot_rows = [entry for entry in entries if entry.get("type") == "shot_detected"]
-    captures, capture_duplicates = _index_by_shot(entries, "iwr6843_capture")
-    ops_checks, _ = _index_by_shot(entries, "iwr_ops_comparison")
+    captures, capture_duplicates = index_by_shot(entries, "iwr6843_capture")
+    ops_checks, _ = index_by_shot(entries, "iwr_ops_comparison")
 
     rows = []
     seen_shots = set()
@@ -290,7 +269,7 @@ def summarize_kiosk_session(path: Path, entries: list[dict], malformed: int) -> 
         "path": str(path),
         "session": {key: start.get(key) for key in KIOSK_START_KEYS},
         "malformed_lines": malformed,
-        "counts": _kiosk_counts(rows, capture_duplicates, orphans),
+        "counts": _kiosk_counts(rows, capture_duplicates, orphans, trigger_counts(entries)),
         "shots": rows,
     }
 
@@ -379,7 +358,11 @@ def format_kiosk_report(report: dict) -> str:
         f"orphans {counts['orphan_captures']}  "
         f"duplicates {counts['duplicate_capture_entries']}  "
         f"fire records {counts['fire_records']}",
+        f"triggers {counts['triggers_total']}  accepted {counts['triggers_accepted']}  "
+        f"rejected {counts['triggers_rejected']}",
     ]
+    lines += _counter_lines("trigger types", counts["trigger_types"])
+    lines += _counter_lines("trigger reject reasons", counts["trigger_reject_reasons"])
     lines += _counter_lines("capture errors", counts["capture_error"])
     lines += _counter_lines("host VLA status", counts["host_vla_status"])
     lines += _counter_lines("host HLA status", counts["host_hla_status"])
